@@ -1,0 +1,51 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String     @id @default(uuid())
+  clerkId   String     @unique
+  email     String     @unique
+  workflows Workflow[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Workflow {
+  id        String        @id @default(uuid())
+  name      String
+  userId    String
+  user      User          @relation(fields: [userId], references: [id])
+  runs      WorkflowRun[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model WorkflowRun {
+  id          String          @id @default(uuid())
+  workflowId  String
+  workflow    Workflow        @relation(fields: [workflowId], references: [id])
+  status      String          @default("pending") // pending, running, completed, failed
+  executions  NodeExecution[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model NodeExecution {
+  id          String      @id @default(uuid())
+  runId       String
+  run         WorkflowRun @relation(fields: [runId], references: [id])
+  nodeId      String
+  nodeType    String
+  status      String      @default("pending") // pending, running, completed, failed
+  inputData   Json?
+  outputData  Json?
+  error       String?
+  startedAt   DateTime?
+  completedAt DateTime?
+}

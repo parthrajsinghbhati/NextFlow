@@ -9,9 +9,20 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@clerk/nextjs": "^7.2.5",
+    "@google/generative-ai": "^0.24.1",
+    "@prisma/client": "^5.22.0",
+    "@trigger.dev/nextjs": "^3.3.12",
+    "@trigger.dev/sdk": "^4.4.4",
+    "@xyflow/react": "^12.10.2",
+    "lucide-react": "^1.9.0",
     "next": "16.2.4",
+    "prisma": "^5.22.0",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "zod": "^4.3.6",
+    "zustand": "^5.0.12",
+    "@trigger.dev/react": "^3.3.12"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -22,5 +33,8 @@
     "eslint-config-next": "16.2.4",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "trigger.dev": {
+    "endpointId": "nextflow-DjNl"
   }
 }
