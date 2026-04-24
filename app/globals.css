@@ -24,3 +24,12 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 8px 2px #7c3aed; }
+  50% { box-shadow: 0 0 24px 8px #7c3aed; }
+}
+
+.node-running {
+  animation: pulseGlow 1.2s ease-in-out infinite;
+}
