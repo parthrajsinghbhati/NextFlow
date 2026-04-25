@@ -8,11 +8,22 @@ import os from 'os';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 
-// Resolve ffmpeg binary at runtime so Turbopack doesn't bake in a wrong path
-const ffmpegBinary = path.join(process.cwd(), 'node_modules', 'ffmpeg-static', 'ffmpeg');
-if (fs.existsSync(ffmpegBinary)) {
-  ffmpeg.setFfmpegPath(ffmpegBinary);
-}
+// Resolve ffmpeg binary at runtime
+const getFFmpegPath = () => {
+  // Try the standard node_modules path
+  const standardPath = path.join(process.cwd(), 'node_modules', 'ffmpeg-static', 'ffmpeg');
+  if (fs.existsSync(standardPath)) return standardPath;
+  
+  // Try to find it in the current file's relative node_modules (common on Vercel)
+  try {
+    const ffmpegStatic = require('ffmpeg-static');
+    if (ffmpegStatic) return ffmpegStatic;
+  } catch (e) {}
+
+  return 'ffmpeg'; // Fallback to system ffmpeg
+};
+
+ffmpeg.setFfmpegPath(getFFmpegPath());
 
 const prisma = new PrismaClient();
 
