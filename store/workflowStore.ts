@@ -268,7 +268,10 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     } else if (scope === 'selected') {
       targetNodeIds = get().selectedNodes;
     } else {
-      targetNodeIds = nodes.map(n => n.id);
+      // Only include nodes that are actually connected (have at least one edge)
+      const connectedNodeIds = new Set<string>();
+      edges.forEach((e: any) => { connectedNodeIds.add(e.source); connectedNodeIds.add(e.target); });
+      targetNodeIds = nodes.filter(n => connectedNodeIds.has(n.id)).map(n => n.id);
     }
 
     if (targetNodeIds.length === 0) return;
@@ -304,8 +307,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
 
     try {
-      // Build a clean copy of nodes with LLM images wiped so stale URLs don't carry over
-      const cleanedNodes = get().nodes.map(n =>
+      // Build a clean copy: clear accumulated images from LLM nodes but preserve all other data (including text)
+      const cleanedNodes = nodes.map((n: any) =>
         n.type === 'llm' ? { ...n, data: { ...n.data, images: undefined } } : n
       );
 

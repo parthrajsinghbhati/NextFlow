@@ -409,10 +409,7 @@ export async function POST(req: Request) {
         queue.length = 0;
 
         for (const nodeId of batch) {
-          const inScope =
-            scope === 'full' ||
-            (scope === 'selected' && nodeIds.includes(nodeId)) ||
-            (scope === 'single'   && nodeIds.includes(nodeId));
+          const inScope = nodeIds.includes(nodeId);
 
           if (inScope) {
             await executeNode(nodeId);
