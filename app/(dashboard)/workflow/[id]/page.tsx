@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { LeftSidebar } from "@/components/sidebar/LeftSidebar";
 import { RightSidebar } from "@/components/sidebar/RightSidebar";
 import { WorkflowCanvas } from "@/components/canvas/WorkflowCanvas";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkflowStore } from "@/store/workflowStore";
-import { Loader2, ArrowLeft, Play, Save } from "lucide-react";
+import { Loader2, ArrowLeft, Play, Save, CheckCircle2 } from "lucide-react";
 import { useRouter, useParams } from "next/navigation";
 import toast from "react-hot-toast";
 
@@ -39,9 +39,17 @@ export default function WorkflowPage() {
   const [loading, setLoading] = useState(true);
   const [workflowName, setWorkflowName] = useState("Untitled Workflow");
   const [isEditingName, setIsEditingName] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const router = useRouter();
   const params = useParams();
   const workflowId = params.id as string;
+
+  // Keep a ref always pointing to the latest state so event handlers/closures stay fresh
+  const stateRef = useRef({ nodes, edges, workflowName, workflowId });
+  useEffect(() => {
+    stateRef.current = { nodes, edges, workflowName, workflowId };
+  }, [nodes, edges, workflowName, workflowId]);
 
   useEffect(() => {
     const initData = async () => {
@@ -62,7 +70,6 @@ export default function WorkflowPage() {
           if (data.nodes && data.nodes.length > 0) {
             setNodesAndEdges(data.nodes, data.edges || []);
           } else {
-            // New workflow from dashboard starts empty or with sample, let's start empty if not "new"
             setNodesAndEdges([], []);
           }
         } else {
@@ -81,23 +88,53 @@ export default function WorkflowPage() {
     initData();
   }, [workflowId]);
 
-  const handleSave = async () => {
-    if (workflowId === 'new') return;
+  // Auto-save using sendBeacon (works even during page unload)
+  const autoSaveBeacon = useCallback(() => {
+    const { nodes: n, edges: e, workflowName: name, workflowId: wid } = stateRef.current;
+    if (!wid || wid === 'new' || wid === 'default') return;
+    const payload = JSON.stringify({ name, nodes: n, edges: e });
+    const blob = new Blob([payload], { type: 'application/json' });
+    navigator.sendBeacon(`/api/workflows/${wid}`, blob);
+  }, []);
+
+  // Auto-save on tab close / page refresh
+  useEffect(() => {
+    const handleUnload = () => autoSaveBeacon();
+    window.addEventListener('beforeunload', handleUnload);
+    return () => window.removeEventListener('beforeunload', handleUnload);
+  }, [autoSaveBeacon]);
+
+  const handleSave = useCallback(async () => {
+    const { nodes: n, edges: e, workflowName: name, workflowId: wid } = stateRef.current;
+    if (!wid || wid === 'new' || wid === 'default') return;
+    setIsSaving(true);
     try {
-      const res = await fetch(`/api/workflows/${workflowId}`, {
+      const res = await fetch(`/api/workflows/${wid}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: workflowName, nodes, edges }),
+        body: JSON.stringify({ name, nodes: n, edges: e }),
       });
       if (res.ok) {
+        setLastSaved(new Date());
         toast.success("Workflow saved");
       } else {
         toast.error("Failed to save workflow");
       }
     } catch (err) {
       toast.error("An error occurred while saving");
+    } finally {
+      setIsSaving(false);
     }
-  };
+  }, []);
+
+  // Back button: save first, then navigate
+  const handleBack = useCallback(async () => {
+    const { workflowId: wid } = stateRef.current;
+    if (wid && wid !== 'new' && wid !== 'default') {
+      await handleSave();
+    }
+    router.push("/");
+  }, [handleSave, router]);
 
   const handleRun = async () => {
     const { runWorkflow } = useWorkflowStore.getState();
@@ -121,8 +158,9 @@ export default function WorkflowPage() {
         <div className="flex items-center justify-between px-4 h-14 bg-[#111111] border-b border-[#2a2a2a]">
           <div className="flex items-center gap-4">
             <button 
-              onClick={() => router.push("/")}
+              onClick={handleBack}
               className="text-gray-400 hover:text-white transition-colors"
+              title="Save & go back"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -146,11 +184,19 @@ export default function WorkflowPage() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            {lastSaved && !isSaving && (
+              <span className="flex items-center gap-1 text-xs text-gray-500">
+                <CheckCircle2 className="w-3 h-3 text-green-500" />
+                Saved {lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
             <button 
               onClick={handleSave}
-              className="flex items-center gap-2 bg-[#1a1a1a] hover:bg-[#2a2a2a] text-white px-3 py-1.5 rounded-md text-sm font-medium transition-colors border border-[#2a2a2a]"
+              disabled={isSaving}
+              className="flex items-center gap-2 bg-[#1a1a1a] hover:bg-[#2a2a2a] text-white px-3 py-1.5 rounded-md text-sm font-medium transition-colors border border-[#2a2a2a] disabled:opacity-50"
             >
-              <Save className="w-4 h-4" /> Save
+              {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              {isSaving ? 'Saving…' : 'Save'}
             </button>
             <button 
               onClick={handleRun}

@@ -293,13 +293,13 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const ancestorIds = scope !== 'full' ? getAncestors(targetNodeIds) : new Set<string>();
     const pulsingIds  = new Set([...targetNodeIds, ...ancestorIds]);
 
-    // Mark every node in the execution chain as running
+    // Mark every node in the execution chain as running; clear accumulated images on LLM nodes
     set({
-      nodes: get().nodes.map(n =>
-        pulsingIds.has(n.id)
-          ? { ...n, data: { ...n.data, executionState: 'running', error: undefined, output: n.id && targetNodeIds.includes(n.id) ? undefined : n.data.output } }
-          : n
-      ),
+      nodes: get().nodes.map(n => {
+        if (!pulsingIds.has(n.id)) return n;
+        const clearImages = n.type === 'llm' ? { images: undefined } : {};
+        return { ...n, data: { ...n.data, ...clearImages, executionState: 'running', error: undefined, output: targetNodeIds.includes(n.id) ? undefined : n.data.output } };
+      }),
     });
 
 

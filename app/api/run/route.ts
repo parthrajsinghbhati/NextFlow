@@ -283,41 +283,45 @@ export async function POST(req: Request) {
           // ── Groq branch ───────────────────────────────────────────────────
           const imagesRaw = data.images;
 
-
           const imageList: string[] = Array.isArray(imagesRaw)
             ? imagesRaw.filter(Boolean)
             : imagesRaw ? [String(imagesRaw)] : [];
 
-          const base64Images = imageList.filter(u => u.startsWith('data:image/'));
-          const hasImages    = base64Images.length > 0;
+          // Vision models: pass ALL image URLs (https:// Cloudinary or base64) as image_url blocks
+          const VISION_MODELS = new Set([
+            'meta-llama/llama-4-scout-17b-16e-instruct',
+            'meta-llama/llama-4-maverick-17b-128e-instruct',
+          ]);
+
+          const allImages = [...new Set(imageList.filter(u => u.startsWith('data:image/') || u.startsWith('http')))].slice(0, 5);
+          const isVisionModel = VISION_MODELS.has(model);
+          const hasImages = allImages.length > 0 && isVisionModel;
 
           let groqBody: any;
           if (hasImages) {
-            const visionModel =
-              model === 'llama-3.1-8b-instant' || model === 'mixtral-8x7b-32768'
-                ? 'meta-llama/llama-4-scout-17b-16e-instruct'
-                : model;
-
-            const userContent: any[] = [{ type: 'text', text: userMessage }];
-            for (const b64 of base64Images) {
-              userContent.push({ type: 'image_url', image_url: { url: b64 } });
+            const userContent: any[] = [];
+            if (userMessage) userContent.push({ type: 'text', text: userMessage });
+            for (const imgUrl of allImages) {
+              userContent.push({ type: 'image_url', image_url: { url: imgUrl } });
             }
             groqBody = {
-              model: visionModel,
+              model,
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user',   content: userContent  },
               ],
             };
           } else {
+            // Text-only model — mention URLs in text so user knows images were passed
             let finalUserMessage = userMessage;
-            const externalUrls = imageList.filter(u => u.startsWith('http'));
-            if (externalUrls.length > 0) finalUserMessage += `\n\n[Images: ${externalUrls.join(', ')}]`;
+            if (imageList.length > 0) {
+              finalUserMessage += `\n\n[Note: images were provided but this model cannot see them. Switch to Llama 4 Scout 17B 👁 or Maverick 17B 👁 for vision.]`;
+            }
             groqBody = {
               model,
               messages: [
-                { role: 'system', content: systemPrompt      },
-                { role: 'user',   content: finalUserMessage  },
+                { role: 'system', content: systemPrompt     },
+                { role: 'user',   content: finalUserMessage },
               ],
             };
           }
