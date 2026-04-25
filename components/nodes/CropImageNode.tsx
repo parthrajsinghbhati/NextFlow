@@ -19,10 +19,19 @@ export function CropImageNode({ id, data }: NodeProps) {
   const heightPercent = data.height_percent ?? 100;
 
   return (
-    <div className={`w-72 bg-[#1a1a1a] border ${isRunning ? 'border-[#7c3aed] node-running' : 'border-[#2a2a2a]'} rounded-lg shadow-xl overflow-hidden relative`}>
-      <div className="bg-[#222] p-2 flex justify-between items-center border-b border-[#2a2a2a]">
-        <div className="flex items-center gap-2 text-xs font-semibold text-gray-300 uppercase tracking-wider">
-          <Crop className="w-3 h-3 text-[#7c3aed]" />
+    <div style={{
+      background: '#1a1a1a',
+      border: isRunning ? '1px solid #ca8a04' : '1px solid #2a2a2a',
+      borderRadius: '12px',
+      minWidth: '240px',
+      padding: '12px',
+      color: 'white',
+      fontFamily: 'inherit',
+      position: 'relative'
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          <Crop style={{ width: 14, height: 14, color: '#ca8a04' }} />
           Crop Image
         </div>
         <button onClick={() => removeNode(id)} className="text-gray-500 hover:text-red-400 transition-colors">
@@ -30,39 +39,49 @@ export function CropImageNode({ id, data }: NodeProps) {
         </button>
       </div>
       
-      <div className="p-3 flex flex-col gap-3">
-        <div className="flex flex-col gap-3 relative">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ position: 'relative', height: '140px', marginTop: '8px' }}>
           
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span className="ml-2">Image URL *</span>
-          </div>
-          <Handle type="target" position={Position.Left} id="image_url" className="w-3 h-3 bg-[#eab308] border-2 border-[#1a1a1a]" style={{ top: '15px' }} />
+          <Handle type="target" position={Position.Left} id="image_url" style={{ top: '10%', background: '#ca8a04', width: 12, height: 12, border: '2px solid #1a1a1a', left: -18 }} />
+          <span style={{ position: 'absolute', left: 4, top: 'calc(10% - 8px)', fontSize: 10, color: '#6b7280' }}>Image</span>
 
           {[
-            { id: 'x_percent', label: 'X %', val: xPercent },
-            { id: 'y_percent', label: 'Y %', val: yPercent },
-            { id: 'width_percent', label: 'Width %', val: widthPercent },
-            { id: 'height_percent', label: 'Height %', val: heightPercent }
-          ].map((field, idx) => {
+            { id: 'x_percent', label: 'X %', val: xPercent, top: '30%' },
+            { id: 'y_percent', label: 'Y %', val: yPercent, top: '50%' },
+            { id: 'width_percent', label: 'W %', val: widthPercent, top: '70%' },
+            { id: 'height_percent', label: 'H %', val: heightPercent, top: '90%' }
+          ].map((field) => {
             const connected = isConnected(field.id);
             return (
-              <div key={field.id} className="flex items-center justify-between text-xs text-gray-400 relative">
-                <span className="ml-2 w-16">{field.label}</span>
-                <input 
-                  type="number" 
-                  min="0" max="100"
-                  value={field.val}
-                  disabled={connected}
-                  onChange={(e) => updateNodeData(id, { [field.id]: Number(e.target.value) })}
-                  className={`w-16 bg-[#111] border border-[#333] rounded p-1 text-right focus:outline-none focus:border-[#7c3aed] ${connected ? 'opacity-50 cursor-not-allowed' : ''}`}
-                />
+              <div key={field.id}>
                 <Handle 
                   type="target" 
                   position={Position.Left} 
                   id={field.id} 
-                  className="w-3 h-3 bg-[#3b82f6] border-2 border-[#1a1a1a]" 
-                  style={{ top: '50%' }} 
+                  style={{ top: field.top, background: '#ca8a04', width: 12, height: 12, border: '2px solid #1a1a1a', left: -18 }} 
                 />
+                <div style={{ position: 'absolute', left: 4, top: `calc(${field.top} - 10px)`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100px' }}>
+                  <span style={{ fontSize: 10, color: '#6b7280' }}>{field.label}</span>
+                  <input 
+                    type="number" 
+                    min="0" max="100"
+                    value={field.val}
+                    disabled={connected}
+                    onChange={(e) => updateNodeData(id, { [field.id]: Number(e.target.value) })}
+                    style={{
+                      background: connected ? '#111' : '#1a1a1a',
+                      border: '1px solid #2a2a2a',
+                      borderRadius: '4px',
+                      color: connected ? '#666' : 'white',
+                      fontSize: '11px',
+                      padding: '2px 4px',
+                      width: '40px',
+                      textAlign: 'right',
+                      outline: 'none',
+                      cursor: connected ? 'not-allowed' : 'auto'
+                    }}
+                  />
+                </div>
               </div>
             );
           })}
@@ -71,21 +90,35 @@ export function CropImageNode({ id, data }: NodeProps) {
         <button 
           onClick={() => runWorkflow('single', id)}
           disabled={isRunning}
-          className={`mt-2 flex items-center justify-center gap-2 w-full py-2 rounded text-sm font-medium transition-colors ${isRunning ? 'bg-[#333] text-gray-500' : 'bg-[#7c3aed] hover:bg-[#6d28d9] text-white'}`}
+          style={{
+            background: isRunning ? '#333' : '#7c3aed',
+            color: isRunning ? '#888' : 'white',
+            borderRadius: '6px',
+            padding: '6px 12px',
+            fontSize: '12px',
+            fontWeight: 600,
+            width: '100%',
+            marginTop: '8px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+            cursor: isRunning ? 'not-allowed' : 'pointer'
+          }}
         >
           {isRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
           {isRunning ? 'Running...' : 'Crop'}
         </button>
 
         {error && (
-          <div className="mt-2 p-2 bg-red-950/50 border border-red-900 rounded text-xs text-red-400">
+          <div style={{ marginTop: '8px', padding: '8px', background: 'rgba(127, 29, 29, 0.5)', border: '1px solid rgba(127, 29, 29, 1)', borderRadius: '6px', fontSize: '12px', color: '#f87171' }}>
             {error}
           </div>
         )}
 
         {outputUrl && !isRunning && (
-          <div className="mt-2">
-            <img src={outputUrl} alt="Cropped" className="w-full rounded border border-[#333]" />
+          <div style={{ marginTop: '8px' }}>
+            <img src={outputUrl} alt="Cropped" style={{ width: '100%', borderRadius: '6px', border: '1px solid #333' }} />
           </div>
         )}
       </div>
@@ -94,7 +127,13 @@ export function CropImageNode({ id, data }: NodeProps) {
         type="source"
         position={Position.Right}
         id="output"
-        className="w-3 h-3 bg-[#eab308] border-2 border-[#1a1a1a]"
+        style={{ 
+          background: '#ca8a04',
+          width: 12, 
+          height: 12,
+          border: '2px solid #1a1a1a',
+          right: -6
+        }} 
       />
     </div>
   );

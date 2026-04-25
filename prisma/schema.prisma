@@ -21,6 +21,9 @@ model Workflow {
   name      String
   userId    String
   user      User          @relation(fields: [userId], references: [id])
+  nodes     Json?
+  edges     Json?
+  thumbnail String?
   runs      WorkflowRun[]
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt

@@ -7,8 +7,6 @@ const prisma = new PrismaClient();
 
 const workflowSchema = z.object({
   name: z.string().min(1),
-  nodes: z.array(z.any()),
-  edges: z.array(z.any()),
 });
 
 export async function GET() {
@@ -24,8 +22,14 @@ export async function GET() {
         clerkId: userId
       }
     },
+    select: {
+      id: true,
+      name: true,
+      updatedAt: true,
+      thumbnail: true,
+    },
     orderBy: {
-      createdAt: 'desc'
+      updatedAt: 'desc'
     }
   });
 
@@ -41,16 +45,15 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const { name, nodes, edges } = workflowSchema.parse(body);
+    const { name } = workflowSchema.parse(body);
 
     // Ensure user exists
     let user = await prisma.user.findUnique({ where: { clerkId: userId } });
     if (!user) {
-      // In a real app this might be handled via webhooks
       user = await prisma.user.create({
         data: {
           clerkId: userId,
-          email: `${userId}@example.com`, // Placeholder, usually you'd get this from Clerk
+          email: `${userId}@example.com`,
         }
       });
     }
@@ -59,10 +62,12 @@ export async function POST(req: Request) {
       data: {
         name,
         userId: user.id,
+        nodes: [],
+        edges: [],
       }
     });
 
-    return NextResponse.json(workflow);
+    return NextResponse.json({ id: workflow.id });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return new NextResponse(JSON.stringify(error.issues), { status: 400 });

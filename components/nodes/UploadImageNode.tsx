@@ -25,7 +25,7 @@ export function UploadImageNode({ id, data }: NodeProps) {
     u.use(Transloadit, {
       params: {
         auth: { key: process.env.NEXT_PUBLIC_TRANSLOADIT_KEY || '' },
-        template_id: '', // Will just use basic upload if no template
+        template_id: '',
         steps: {
           export: {
             use: ":original",
@@ -49,16 +49,22 @@ export function UploadImageNode({ id, data }: NodeProps) {
     return u;
   });
 
-  useEffect(() => {
-    // In React 18 strict mode, closing Uppy on unmount causes errors
-    // because the component remounts immediately with the dead Uppy instance.
-  }, [uppy]);
+  useEffect(() => {}, [uppy]);
 
   return (
-    <div className={`w-72 bg-[#1a1a1a] border ${data.executionState === 'running' ? 'border-[#7c3aed] node-running' : 'border-[#2a2a2a]'} rounded-lg shadow-xl overflow-hidden relative`}>
-      <div className="bg-[#222] p-2 flex justify-between items-center border-b border-[#2a2a2a]">
-        <div className="flex items-center gap-2 text-xs font-semibold text-gray-300 uppercase tracking-wider">
-          <ImageIcon className="w-3 h-3 text-[#7c3aed]" />
+    <div style={{
+      background: '#1a1a1a',
+      border: data.executionState === 'running' ? '1px solid #ca8a04' : '1px solid #2a2a2a',
+      borderRadius: '12px',
+      minWidth: '240px',
+      padding: '12px',
+      color: 'white',
+      fontFamily: 'inherit',
+      position: 'relative'
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          <ImageIcon style={{ width: 14, height: 14, color: '#ca8a04' }} />
           Upload Image
         </div>
         <button onClick={() => removeNode(id)} className="text-gray-500 hover:text-red-400 transition-colors">
@@ -66,9 +72,9 @@ export function UploadImageNode({ id, data }: NodeProps) {
         </button>
       </div>
       
-      <div className="p-3 flex flex-col gap-3">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {!imageUrl ? (
-          <div className="uppy-dark-theme">
+          <div className="uppy-dark-theme" style={{ background: '#111111', borderRadius: '6px', overflow: 'hidden' }}>
             <Dashboard 
               uppy={uppy} 
               height={150} 
@@ -79,7 +85,7 @@ export function UploadImageNode({ id, data }: NodeProps) {
           </div>
         ) : (
           <div className="relative group">
-            <img src={imageUrl} alt="Uploaded" className="w-full max-h-[120px] object-cover rounded border border-[#333]" />
+            <img src={imageUrl} alt="Uploaded" style={{ width: '100%', maxHeight: '120px', objectFit: 'cover', borderRadius: '6px', border: '1px solid #2a2a2a' }} />
             <button 
               onClick={() => updateNodeData(id, { image_url: '' })}
               className="absolute top-2 right-2 p-1 bg-red-500/80 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
@@ -90,11 +96,29 @@ export function UploadImageNode({ id, data }: NodeProps) {
         )}
       </div>
 
-      <Handle
-        type="source"
+      <Handle 
+        type="target" 
+        position={Position.Left}
+        id="input"
+        style={{ 
+          background: '#ca8a04',
+          width: 12, 
+          height: 12, 
+          border: '2px solid #1a1a1a',
+          left: -6
+        }} 
+      />
+      <Handle 
+        type="source" 
         position={Position.Right}
         id="output"
-        className="w-3 h-3 bg-[#7c3aed] border-2 border-[#1a1a1a]"
+        style={{ 
+          background: '#ca8a04',
+          width: 12, 
+          height: 12,
+          border: '2px solid #1a1a1a',
+          right: -6
+        }} 
       />
     </div>
   );

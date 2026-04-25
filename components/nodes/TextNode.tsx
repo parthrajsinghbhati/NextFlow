@@ -7,27 +7,66 @@ export function TextNode({ id, data }: NodeProps) {
   const text = (data.text as string) || '';
 
   return (
-    <div className={`w-64 bg-[#1a1a1a] border ${data.executionState === 'running' ? 'border-[#7c3aed] node-running' : 'border-[#2a2a2a]'} rounded-lg shadow-xl overflow-hidden relative`}>
-      <div className="bg-[#222] p-2 flex justify-between items-center border-b border-[#2a2a2a]">
-        <div className="text-xs font-semibold text-gray-300 uppercase tracking-wider">Text</div>
+    <div style={{
+      background: '#1a1a1a',
+      border: data.executionState === 'running' ? '1px solid #ca8a04' : '1px solid #2a2a2a',
+      borderRadius: '12px',
+      minWidth: '240px',
+      padding: '12px',
+      color: 'white',
+      fontFamily: 'inherit',
+      position: 'relative'
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+        <div style={{ fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          Text
+        </div>
         <button onClick={() => removeNode(id)} className="text-gray-500 hover:text-red-400 transition-colors">
           <X className="w-3 h-3" />
         </button>
       </div>
-      <div className="p-3">
-        <textarea
-          className="w-full bg-[#111] text-sm text-gray-300 border border-[#333] rounded p-2 focus:outline-none focus:border-[#7c3aed] resize-none"
-          rows={3}
-          placeholder="Enter text..."
-          value={text}
-          onChange={(e) => updateNodeData(id, { text: e.target.value })}
-        />
-      </div>
-      <Handle
-        type="source"
+
+      <textarea
+        style={{
+          background: '#111111',
+          border: '1px solid #2a2a2a',
+          borderRadius: '6px',
+          color: 'white',
+          fontSize: '13px',
+          padding: '6px 8px',
+          width: '100%',
+          resize: 'none',
+          outline: 'none',
+        }}
+        rows={3}
+        placeholder="Enter text..."
+        value={text}
+        onChange={(e) => updateNodeData(id, { text: e.target.value })}
+      />
+
+      <Handle 
+        type="target" 
+        position={Position.Left}
+        id="input"
+        style={{ 
+          background: '#ca8a04',
+          width: 12, 
+          height: 12, 
+          border: '2px solid #1a1a1a',
+          left: -6
+        }} 
+      />
+      <Handle 
+        type="source" 
         position={Position.Right}
         id="output"
-        className="w-3 h-3 bg-[#7c3aed] border-2 border-[#1a1a1a]"
+        style={{ 
+          background: '#ca8a04',
+          width: 12, 
+          height: 12,
+          border: '2px solid #1a1a1a',
+          right: -6
+        }} 
       />
     </div>
   );

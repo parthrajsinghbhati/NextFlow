@@ -261,10 +261,19 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       if (!res.ok) throw new Error('Run failed to start');
       
       const data = await res.json();
-      console.log('Run started', data);
+      console.log('Run finished', data);
       
-      // Ideally we'd poll or use SSE to update node states as they finish,
-      // but for simple single node runs, we can handle it here or in the component.
+      if (data.finalNodes) {
+        set({
+          nodes: get().nodes.map(n => {
+            const finalNode = data.finalNodes.find((fn: any) => fn.id === n.id);
+            if (finalNode) {
+              return { ...n, data: { ...n.data, ...finalNode.data } };
+            }
+            return n;
+          })
+        });
+      }
       
     } catch (err) {
       console.error(err);
