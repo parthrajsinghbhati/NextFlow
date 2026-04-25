@@ -2,8 +2,6 @@
 
 > A visual, node-based AI workflow builder — connect text, images, and video to language models and run multi-step pipelines without writing a single line of code.
 
-![NextFlow Canvas](public/og.png)
-
 ---
 
 ## Overview
@@ -212,9 +210,3 @@ nextflow/
 - `AGENTS.md` and `CLAUDE.md` are AI coding assistant configuration files and have no effect on the running application.
 - The `public/uploads/` directory is git-ignored. It must be created manually after cloning.
 - Image generation via Pollinations.ai requires no API key and is completely free with no rate-limit registration.
-
----
-
-## License
-
-MIT
