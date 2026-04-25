@@ -17,24 +17,43 @@ export function UploadImageNode({ id, data }: NodeProps) {
   const isSuccess = executionState === 'success';
   const isError   = executionState === 'error';
 
-  const uploadFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) { setUploadError('Please select an image file'); return; }
+  const uploadToCloudinary = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Please select an image file');
+      return;
+    }
+
+    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+
+    if (!cloudName || !uploadPreset) {
+      setUploadError('Cloudinary config missing in .env');
+      return;
+    }
+
     setUploading(true);
     setUploadError('');
 
     try {
-      const res = await fetch('/api/upload', {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('upload_preset', uploadPreset);
+      formData.append('folder', 'nextflow');
+
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/upload`, {
         method: 'POST',
-        headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(file.name),
-        },
-        body: await file.arrayBuffer(),
+        body: formData,
       });
-      if (!res.ok) throw new Error(await res.text());
-      const { url } = await res.json();
-      updateNodeData(id, { image_url: url });
+
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error?.message || 'Upload failed');
+      }
+
+      const result = await res.json();
+      updateNodeData(id, { image_url: result.secure_url });
     } catch (err: any) {
+      console.error('Cloudinary image upload error:', err);
       setUploadError(err.message || 'Upload failed');
     } finally {
       setUploading(false);
@@ -42,14 +61,16 @@ export function UploadImageNode({ id, data }: NodeProps) {
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; if (file) uploadFile(file);
-  };
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0]; if (file) uploadFile(file);
+    const file = e.target.files?.[0];
+    if (file) uploadToCloudinary(file);
   };
 
-  // Compute node/preview dimensions based on natural image size
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files?.[0];
+    if (file) uploadToCloudinary(file);
+  };
+
   const MAX_W = 300;
   const displayW = imgDims ? Math.min(MAX_W, imgDims.w) : MAX_W;
   const displayH = imgDims ? Math.round(displayW * (imgDims.h / imgDims.w)) : 180;
@@ -70,7 +91,6 @@ export function UploadImageNode({ id, data }: NodeProps) {
         transition: 'width 0.25s ease',
       }}
     >
-      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           <ImageIcon style={{ width: 14, height: 14, color: '#ca8a04' }} />
@@ -102,9 +122,8 @@ export function UploadImageNode({ id, data }: NodeProps) {
             : <Upload style={{ width: 22, height: 22, color: '#4b5563' }} />
           }
           <span style={{ fontSize: '11px', color: '#6b7280', textAlign: 'center' }}>
-            {uploading ? 'Uploading…' : 'Click or drop image'}
+            {uploading ? 'Cloudinary Uploading…' : 'Click or drop image'}
           </span>
-          {!uploading && <span style={{ fontSize: '10px', color: '#4b5563' }}>JPG · PNG · WebP · GIF</span>}
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif"
             style={{ display: 'none' }} onChange={handleFileChange} />
         </div>
@@ -124,7 +143,7 @@ export function UploadImageNode({ id, data }: NodeProps) {
             }}
           />
           <div style={{ marginTop: '4px', fontSize: '10px', color: '#22c55e', textAlign: 'center' }}>
-            ✓ Uploaded {imgDims ? `(${imgDims.w}×${imgDims.h})` : ''}
+            ✓ Cloudinary Stored {imgDims ? `(${imgDims.w}×${imgDims.h})` : ''}
           </div>
           <button
             onClick={() => { updateNodeData(id, { image_url: '' }); setImgDims(null); }}

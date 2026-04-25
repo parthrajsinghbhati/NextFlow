@@ -3,39 +3,12 @@ import { useRef, useState } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { X, Video as VideoIcon, Upload, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
-import { v4 as uuidv4 } from 'uuid';
-
-const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB — safely under Next.js body limit
-
-/** Upload a single chunk via XHR, returns chunk-upload progress (0–chunkBytes). */
-function uploadChunk(
-  chunk: ArrayBuffer,
-  headers: Record<string, string>,
-  onProgress: (loaded: number) => void
-): Promise<{ done: boolean; url?: string }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload');
-    Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded); };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(JSON.parse(xhr.responseText));
-      } else {
-        reject(new Error(xhr.responseText || `Upload error ${xhr.status}`));
-      }
-    };
-    xhr.onerror = () => reject(new Error('Network error'));
-    xhr.send(chunk);
-  });
-}
 
 export function UploadVideoNode({ id, data }: NodeProps) {
   const { updateNodeData, removeNode } = useWorkflowStore();
   const videoUrl = (data.video_url as string) || '';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading]   = useState(false);
-  const [progress, setProgress]     = useState(0);   // 0–100
   const [uploadError, setUploadError] = useState('');
   const [fileInfo, setFileInfo]     = useState<{ name: string; sizeMB: string } | null>(null);
   const [videoDims, setVideoDims]   = useState<{ w: number; h: number } | null>(null);
@@ -45,50 +18,45 @@ export function UploadVideoNode({ id, data }: NodeProps) {
   const isSuccess = executionState === 'success';
   const isError   = executionState === 'error';
 
-  const uploadFile = async (file: File) => {
-    if (!file.type.startsWith('video/')) { setUploadError('Please select a video file'); return; }
+  const uploadToCloudinary = async (file: File) => {
+    if (!file.type.startsWith('video/')) {
+      setUploadError('Please select a video file');
+      return;
+    }
+
+    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+
+    if (!cloudName || !uploadPreset) {
+      setUploadError('Cloudinary config missing in .env');
+      return;
+    }
+
     setUploading(true);
-    setProgress(0);
     setUploadError('');
     setFileInfo({ name: file.name, sizeMB: (file.size / (1024 * 1024)).toFixed(1) });
 
     try {
-      const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
-      const fileId      = uuidv4();
-      const ext         = file.name.split('.').pop()?.toLowerCase() || 'mp4';
-      let totalLoaded   = 0;
-      let resultUrl     = '';
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('upload_preset', uploadPreset);
+      formData.append('folder', 'nextflow');
+      formData.append('resource_type', 'video');
 
-      for (let i = 0; i < totalChunks; i++) {
-        const start  = i * CHUNK_SIZE;
-        const end    = Math.min(start + CHUNK_SIZE, file.size);
-        const chunk  = await file.slice(start, end).arrayBuffer();
-        const chunkLoadedAtStart = totalLoaded;
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, {
+        method: 'POST',
+        body: formData,
+      });
 
-        const result = await uploadChunk(
-          chunk,
-          {
-            'Content-Type': file.type || 'application/octet-stream',
-            'X-File-Name':    encodeURIComponent(file.name),
-            'X-File-Id':      fileId,
-            'X-Chunk-Index':  String(i),
-            'X-Chunk-Total':  String(totalChunks),
-          },
-          (loaded) => {
-            const overall = chunkLoadedAtStart + loaded;
-            setProgress(Math.min(99, Math.round((overall / file.size) * 100)));
-          }
-        );
-
-        totalLoaded += end - start;
-        if (result.done && result.url) {
-          resultUrl = result.url;
-        }
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error?.message || 'Upload failed');
       }
 
-      setProgress(100);
-      updateNodeData(id, { video_url: resultUrl });
+      const result = await res.json();
+      updateNodeData(id, { video_url: result.secure_url });
     } catch (err: any) {
+      console.error('Cloudinary video upload error:', err);
       setUploadError(err.message || 'Upload failed');
     } finally {
       setUploading(false);
@@ -96,11 +64,14 @@ export function UploadVideoNode({ id, data }: NodeProps) {
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; if (file) uploadFile(file);
+    const file = e.target.files?.[0];
+    if (file) uploadToCloudinary(file);
   };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    const file = e.dataTransfer.files?.[0]; if (file) uploadFile(file);
+    const file = e.dataTransfer.files?.[0];
+    if (file) uploadToCloudinary(file);
   };
 
   const MAX_W = 300;
@@ -123,7 +94,6 @@ export function UploadVideoNode({ id, data }: NodeProps) {
         transition: 'width 0.25s ease',
       }}
     >
-      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           <VideoIcon style={{ width: 14, height: 14, color: '#ca8a04' }} />
@@ -136,20 +106,16 @@ export function UploadVideoNode({ id, data }: NodeProps) {
         </button>
       </div>
 
-      {/* Upload progress */}
       {uploading && (
         <div style={{ marginBottom: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
             <Loader2 style={{ width: 12, height: 12, color: '#ca8a04', animation: 'spin 1s linear infinite' }} />
             <span style={{ fontSize: '11px', color: '#9ca3af' }}>
-              {fileInfo?.name} ({fileInfo?.sizeMB} MB) — {progress}%
+              Cloudinary Uploading...
             </span>
           </div>
-          <div style={{ height: '4px', background: '#2a2a2a', borderRadius: '2px', overflow: 'hidden' }}>
-            <div style={{ width: `${progress}%`, height: '100%', background: progress === 100 ? '#22c55e' : '#ca8a04', transition: 'width 0.15s ease, background 0.3s ease' }} />
-          </div>
           <div style={{ fontSize: '10px', color: '#4b5563', marginTop: '3px' }}>
-            Uploading in chunks — any file size supported
+            {fileInfo?.name} ({fileInfo?.sizeMB} MB)
           </div>
         </div>
       )}
@@ -170,7 +136,7 @@ export function UploadVideoNode({ id, data }: NodeProps) {
         >
           <Upload style={{ width: 22, height: 22, color: '#4b5563' }} />
           <span style={{ fontSize: '11px', color: '#6b7280', textAlign: 'center' }}>Click or drop video</span>
-          <span style={{ fontSize: '10px', color: '#4b5563' }}>MP4 · MOV · WebM · any size</span>
+          <span style={{ fontSize: '10px', color: '#4b5563' }}>Direct to Cloudinary</span>
           <input ref={fileInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
             style={{ display: 'none' }} onChange={handleFileChange} />
         </div>
@@ -189,8 +155,7 @@ export function UploadVideoNode({ id, data }: NodeProps) {
             }}
           />
           <div style={{ marginTop: '4px', fontSize: '10px', color: '#22c55e', textAlign: 'center' }}>
-            ✓ Uploaded{videoDims ? ` (${videoDims.w}×${videoDims.h})` : ''}
-            {fileInfo ? ` · ${fileInfo.sizeMB} MB` : ''}
+            ✓ Cloudinary Stored{videoDims ? ` (${videoDims.w}×${videoDims.h})` : ''}
           </div>
           <button
             onClick={() => { updateNodeData(id, { video_url: '' }); setVideoDims(null); setFileInfo(null); }}

@@ -101,10 +101,8 @@ async function extractFrame(videoUrl: string, timestamp: string | number): Promi
     fs.writeFileSync(inputPath, parsed.buffer);
     tmpInputCreated = true;
   } else if (videoUrl.startsWith('http')) {
-    const { buffer } = await fetchBuffer(videoUrl);
-    inputPath = path.join(tmpDir, `${uuidv4()}.mp4`);
-    fs.writeFileSync(inputPath, buffer);
-    tmpInputCreated = true;
+    // Pass URL directly to FFmpeg (supports streaming/seeking via HTTP Range)
+    inputPath = videoUrl;
   } else {
     throw new Error('Unsupported video URL format for frame extraction');
   }

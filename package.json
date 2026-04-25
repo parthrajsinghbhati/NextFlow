@@ -13,6 +13,7 @@
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@google/generative-ai": "^0.24.1",
     "@prisma/client": "^5.22.0",
+    "@supabase/supabase-js": "^2.104.1",
     "@trigger.dev/nextjs": "^3.3.12",
     "@trigger.dev/react": "^3.3.12",
     "@trigger.dev/sdk": "^4.4.4",
