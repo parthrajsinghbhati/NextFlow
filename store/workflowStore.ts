@@ -304,6 +304,11 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
 
     try {
+      // Build a clean copy of nodes with LLM images wiped so stale URLs don't carry over
+      const cleanedNodes = get().nodes.map(n =>
+        n.type === 'llm' ? { ...n, data: { ...n.data, images: undefined } } : n
+      );
+
       const res = await fetch('/api/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -311,7 +316,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
           workflowId,
           scope,
           nodeIds: targetNodeIds,
-          nodes,
+          nodes: cleanedNodes,
           edges,
         }),
       });
@@ -327,7 +332,11 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         set({
           nodes: get().nodes.map(n => {
             const finalNode = data.finalNodes.find((fn: any) => fn.id === n.id);
-            if (finalNode) return { ...n, data: { ...n.data, ...finalNode.data } };
+            if (finalNode) {
+              // Strip images out so they don't persist in client state and accumulate next run
+              const { images: _images, ...cleanData } = finalNode.data ?? {};
+              return { ...n, data: { ...n.data, ...cleanData } };
+            }
             return n;
           }),
         });
