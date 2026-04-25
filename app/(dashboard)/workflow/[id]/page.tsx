@@ -35,7 +35,7 @@ const sampleEdges = [
 ];
 
 export default function WorkflowPage() {
-  const { setNodesAndEdges, nodes, edges } = useWorkflowStore();
+  const { setNodesAndEdges, setWorkflowId, nodes, edges } = useWorkflowStore();
   const [loading, setLoading] = useState(true);
   const [workflowName, setWorkflowName] = useState("Untitled Workflow");
   const [isEditingName, setIsEditingName] = useState(false);
@@ -47,10 +47,13 @@ export default function WorkflowPage() {
     const initData = async () => {
       try {
         if (workflowId === 'new') {
+          setWorkflowId('default');
           setNodesAndEdges(sampleNodes, sampleEdges);
           setLoading(false);
           return;
         }
+
+        setWorkflowId(workflowId);
 
         const res = await fetch(`/api/workflows/${workflowId}`);
         if (res.ok) {
@@ -97,24 +100,11 @@ export default function WorkflowPage() {
   };
 
   const handleRun = async () => {
-    if (workflowId === 'new') {
-      toast.error("Save workflow before running");
-      return;
-    }
-    toast.success("Workflow started!");
-    try {
-      const res = await fetch("/api/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workflowId, nodes, edges }),
-      });
-      if (!res.ok) {
-        toast.error("Failed to start run");
-      }
-    } catch (err) {
-      toast.error("An error occurred starting run");
-    }
+    const { runWorkflow } = useWorkflowStore.getState();
+    toast.success('Workflow started!');
+    await runWorkflow('full');
   };
+
 
   if (loading) {
     return (

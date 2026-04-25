@@ -1,38 +1,45 @@
 import { Handle, Position, NodeProps, useEdges } from '@xyflow/react';
 import { useWorkflowStore } from '@/store/workflowStore';
-import { X, Crop, Play, Loader2 } from 'lucide-react';
+import { X, Crop, Play, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 
 export function CropImageNode({ id, data }: NodeProps) {
   const { updateNodeData, removeNode, runWorkflow } = useWorkflowStore();
   const edges = useEdges();
   
-  const isRunning = data.executionState === 'running';
+  const executionState = data.executionState as string;
+  const isRunning = executionState === 'running';
+  const isSuccess = executionState === 'success';
+  const isError = executionState === 'error';
   const error = data.error as string;
   const outputUrl = data.output as string;
 
-  // Check connections
   const isConnected = (handleId: string) => edges.some(e => e.target === id && e.targetHandle === handleId);
 
-  const xPercent = data.x_percent ?? 0;
-  const yPercent = data.y_percent ?? 0;
-  const widthPercent = data.width_percent ?? 100;
-  const heightPercent = data.height_percent ?? 100;
+  const xPercent = (data.x_percent as number) ?? 0;
+  const yPercent = (data.y_percent as number) ?? 0;
+  const widthPercent = (data.width_percent as number) ?? 100;
+  const heightPercent = (data.height_percent as number) ?? 100;
 
   return (
-    <div style={{
-      background: '#1a1a1a',
-      border: isRunning ? '1px solid #ca8a04' : '1px solid #2a2a2a',
-      borderRadius: '12px',
-      minWidth: '240px',
-      padding: '12px',
-      color: 'white',
-      fontFamily: 'inherit',
-      position: 'relative'
-    }}>
+    <div 
+      className={isRunning ? 'node-running' : ''}
+      style={{
+        background: '#1a1a1a',
+        border: isError ? '1px solid #7f1d1d' : isSuccess ? '1px solid #166534' : '1px solid #2a2a2a',
+        borderRadius: '12px',
+        minWidth: '240px',
+        padding: '12px',
+        color: 'white',
+        fontFamily: 'inherit',
+        position: 'relative'
+      }}
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           <Crop style={{ width: 14, height: 14, color: '#ca8a04' }} />
           Crop Image
+          {isSuccess && <CheckCircle style={{ width: 12, height: 12, color: '#22c55e' }} />}
+          {isError && <AlertCircle style={{ width: 12, height: 12, color: '#ef4444' }} />}
         </div>
         <button onClick={() => removeNode(id)} className="text-gray-500 hover:text-red-400 transition-colors">
           <X className="w-3 h-3" />
@@ -103,15 +110,16 @@ export function CropImageNode({ id, data }: NodeProps) {
             alignItems: 'center',
             justifyContent: 'center',
             gap: '8px',
-            cursor: isRunning ? 'not-allowed' : 'pointer'
+            cursor: isRunning ? 'not-allowed' : 'pointer',
+            border: 'none',
           }}
         >
           {isRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
           {isRunning ? 'Running...' : 'Crop'}
         </button>
 
-        {error && (
-          <div style={{ marginTop: '8px', padding: '8px', background: 'rgba(127, 29, 29, 0.5)', border: '1px solid rgba(127, 29, 29, 1)', borderRadius: '6px', fontSize: '12px', color: '#f87171' }}>
+        {error && !isRunning && (
+          <div style={{ marginTop: '8px', padding: '8px', background: 'rgba(127, 29, 29, 0.5)', border: '1px solid rgba(127, 29, 29, 1)', borderRadius: '6px', fontSize: '12px', color: '#f87171', wordBreak: 'break-word' }}>
             {error}
           </div>
         )}

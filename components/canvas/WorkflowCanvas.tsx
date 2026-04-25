@@ -10,7 +10,6 @@ import {
   useReactFlow,
   ReactFlowProvider,
   SelectionMode,
-  MarkerType,
   Connection,
   Edge
 } from "@xyflow/react";
@@ -22,7 +21,7 @@ import { UploadVideoNode } from "../nodes/UploadVideoNode";
 import { LLMNode } from "../nodes/LLMNode";
 import { CropImageNode } from "../nodes/CropImageNode";
 import { ExtractFrameNode } from "../nodes/ExtractFrameNode";
-import { Play, Undo, Redo, Maximize, Download, Upload, Trash2 } from "lucide-react";
+import { Play, Undo, Redo, Maximize, Download, Upload } from "lucide-react";
 import toast from "react-hot-toast";
 
 const nodeTypes = {
@@ -34,16 +33,13 @@ const nodeTypes = {
   extractFrame: ExtractFrameNode,
 };
 
+// Thread-style edges: thin bezier, no arrowhead
 const defaultEdgeOptions = {
-  style: { 
+  style: {
     stroke: '#ca8a04',
-    strokeWidth: 2,
+    strokeWidth: 1.5,
   },
-  type: 'smoothstep',
-  markerEnd: {
-    type: MarkerType.ArrowClosed,
-    color: '#ca8a04',
-  },
+  type: 'default',
 };
 
 const deleteKeyCode = ['Backspace', 'Delete'];
@@ -81,13 +77,13 @@ function CanvasContent({ workflowName = "Workflow" }: WorkflowCanvasProps) {
 
     let isValid = false;
 
-    // Validation rules
+    // Connection validation
     if (sourceType === 'uploadVideo') {
       isValid = targetHandle === 'video_url';
     } else if (['uploadImage', 'cropImage', 'extractFrame'].includes(sourceType || '')) {
       isValid = ['image_url', 'images'].includes(targetHandle || '');
     } else if (['text', 'llm'].includes(sourceType || '')) {
-      isValid = ['system_prompt', 'user_message', 'timestamp', 'x_percent', 'y_percent', 'width_percent', 'height_percent'].includes(targetHandle || '');
+      isValid = ['system_prompt', 'user_message', 'timestamp', 'x_percent', 'y_percent', 'width_percent', 'height_percent', 'prompt'].includes(targetHandle || '');
     }
 
     if (!isValid) {

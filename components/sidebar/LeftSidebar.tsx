@@ -4,11 +4,11 @@ import { useWorkflowStore } from "@/store/workflowStore";
 import { useReactFlow } from "@xyflow/react";
 
 const NODE_TYPES = [
-  { id: 'text', label: 'Text', icon: Type },
-  { id: 'uploadImage', label: 'Upload Image', icon: Image },
-  { id: 'uploadVideo', label: 'Upload Video', icon: Video },
-  { id: 'llm', label: 'LLM', icon: Brain },
-  { id: 'cropImage', label: 'Crop Image', icon: Crop },
+  { id: 'text',         label: 'Text',         icon: Type  },
+  { id: 'uploadImage',  label: 'Upload Image',  icon: Image },
+  { id: 'uploadVideo',  label: 'Upload Video',  icon: Video },
+  { id: 'llm',          label: 'LLM',           icon: Brain },
+  { id: 'cropImage',    label: 'Crop Image',    icon: Crop  },
   { id: 'extractFrame', label: 'Extract Frame', icon: Frame },
 ];
 

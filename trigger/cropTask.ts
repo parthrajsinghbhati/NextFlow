@@ -55,7 +55,7 @@ export const cropImageNode = task({
             robot: "/upload/handle"
           }
         }
-      }, (err, result) => {
+      }, (err: any, result: any) => {
         if (err) return reject(err);
         resolve(result);
       });

@@ -1,40 +1,43 @@
 import { task } from "@trigger.dev/sdk/v3";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 
 export const runLlmNode = task({
   id: "run-llm-node",
   run: async (payload: { model: string, systemPrompt?: string, userMessage: string, imageUrls?: string[] }) => {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-    const model = genAI.getGenerativeModel({ 
-      model: payload.model,
-      systemInstruction: payload.systemPrompt ? { parts: [{ text: payload.systemPrompt }], role: "system" } : undefined
-    });
+    const messages: any[] = [
+      { role: "system", content: payload.systemPrompt || "You are a helpful assistant." },
+    ];
 
-    const contentParts: any[] = [{ text: payload.userMessage }];
+    let userContent = payload.userMessage;
 
+    // Append image context if provided
     if (payload.imageUrls && payload.imageUrls.length > 0) {
-      for (const url of payload.imageUrls) {
-        if (!url) continue;
-        try {
-          const response = await fetch(url);
-          const arrayBuffer = await response.arrayBuffer();
-          const buffer = Buffer.from(arrayBuffer);
-          const mimeType = response.headers.get("content-type") || "image/jpeg";
-          
-          contentParts.push({
-            inlineData: {
-              data: buffer.toString("base64"),
-              mimeType
-            }
-          });
-        } catch (err) {
-          console.error("Failed to fetch image", url, err);
-        }
+      const validUrls = payload.imageUrls.filter(Boolean);
+      if (validUrls.length > 0) {
+        userContent += `\n\n[Images provided: ${validUrls.join(', ')}]`;
       }
     }
 
-    const result = await model.generateContent({ contents: [{ role: "user", parts: contentParts }] });
-    const responseText = result.response.text();
+    messages.push({ role: "user", content: userContent });
+
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${process.env.GROQ_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: payload.model || "llama-3.1-8b-instant",
+        messages,
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Groq API Error (${response.status}): ${errorText}`);
+    }
+
+    const resData = await response.json();
+    const responseText = resData.choices[0].message.content;
 
     return { output: responseText };
   },

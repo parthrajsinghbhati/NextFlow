@@ -1,243 +1,433 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { PrismaClient } from '@prisma/client';
-import { runLlmNode } from '@/trigger/llmTask';
-import { cropImageNode } from '@/trigger/cropTask';
-import { extractFrameNode } from '@/trigger/extractFrameTask';
+import sharp from 'sharp';
+import ffmpeg from 'fluent-ffmpeg';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { v4 as uuidv4 } from 'uuid';
+
+// Resolve ffmpeg binary at runtime so Turbopack doesn't bake in a wrong path
+const ffmpegBinary = path.join(process.cwd(), 'node_modules', 'ffmpeg-static', 'ffmpeg');
+if (fs.existsSync(ffmpegBinary)) {
+  ffmpeg.setFfmpegPath(ffmpegBinary);
+}
 
 const prisma = new PrismaClient();
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Parse a base64 data URL into a Buffer. Returns null if it's not a data URL. */
+function dataUrlToBuffer(dataUrl: string): { buffer: Buffer; mimeType: string } | null {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  return { buffer: Buffer.from(match[2], 'base64'), mimeType: match[1] };
+}
+
+/** Convert a Buffer to a base64 data URL. */
+function bufferToDataUrl(buffer: Buffer, mimeType: string): string {
+  return `data:${mimeType};base64,${buffer.toString('base64')}`;
+}
+
+/** Fetch a remote URL and return its buffer + mime type. */
+async function fetchBuffer(url: string): Promise<{ buffer: Buffer; mimeType: string }> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
+  const arrayBuffer = await res.arrayBuffer();
+  const mimeType = res.headers.get('content-type') || 'application/octet-stream';
+  return { buffer: Buffer.from(arrayBuffer), mimeType };
+}
+
+/** Crop an image (base64 data URL or http URL) and return a base64 data URL. */
+async function cropImage(
+  imageUrl: string,
+  xPercent: number,
+  yPercent: number,
+  widthPercent: number,
+  heightPercent: number
+): Promise<string> {
+  let buffer: Buffer;
+  let mimeType: string;
+
+  const parsed = dataUrlToBuffer(imageUrl);
+  if (parsed) {
+    buffer  = parsed.buffer;
+    mimeType = parsed.mimeType;
+  } else if (imageUrl.startsWith('http')) {
+    const fetched = await fetchBuffer(imageUrl);
+    buffer   = fetched.buffer;
+    mimeType = fetched.mimeType;
+  } else {
+    throw new Error('Unsupported image URL format');
+  }
+
+  const img     = sharp(buffer);
+  const meta    = await img.metadata();
+  const w       = meta.width  || 800;
+  const h       = meta.height || 600;
+
+  const left   = Math.round(w * (xPercent     / 100));
+  const top    = Math.round(h * (yPercent     / 100));
+  const width  = Math.round(w * (widthPercent / 100));
+  const height = Math.round(h * (heightPercent / 100));
+
+  const cropped = await img
+    .extract({ left, top, width: Math.max(1, width), height: Math.max(1, height) })
+    .toBuffer();
+
+  return bufferToDataUrl(cropped, 'image/jpeg');
+}
+
+/** Extract a frame from a video URL at the given timestamp and return a base64 data URL. */
+async function extractFrame(videoUrl: string, timestamp: string | number): Promise<string> {
+  const tmpDir     = os.tmpdir();
+  const outputPath = path.join(tmpDir, `${uuidv4()}.jpg`);
+
+  // Resolve the actual input path — for local /uploads/ files use the file directly (no tmp copy)
+  let inputPath: string;
+  let tmpInputCreated = false;
+
+  if (videoUrl.startsWith('/')) {
+    // Local file served from public/
+    inputPath = path.join(process.cwd(), 'public', videoUrl);
+    if (!fs.existsSync(inputPath)) {
+      throw new Error(`Video file not found on server: ${videoUrl}`);
+    }
+  } else if (videoUrl.startsWith('data:')) {
+    const parsed = dataUrlToBuffer(videoUrl);
+    if (!parsed) throw new Error('Invalid video data URL');
+    inputPath = path.join(tmpDir, `${uuidv4()}.mp4`);
+    fs.writeFileSync(inputPath, parsed.buffer);
+    tmpInputCreated = true;
+  } else if (videoUrl.startsWith('http')) {
+    const { buffer } = await fetchBuffer(videoUrl);
+    inputPath = path.join(tmpDir, `${uuidv4()}.mp4`);
+    fs.writeFileSync(inputPath, buffer);
+    tmpInputCreated = true;
+  } else {
+    throw new Error('Unsupported video URL format for frame extraction');
+  }
+
+  // Parse timestamp — stored as seconds (number) by the time picker, or legacy string "MM:SS"
+  const tsRaw = String(timestamp ?? 0).trim();
+  let tsSeconds: number;
+  if (typeof timestamp === 'number') {
+    tsSeconds = Math.max(0, timestamp);
+  } else if (tsRaw.includes(':')) {
+    // "MM:SS" or "HH:MM:SS"
+    const parts = tsRaw.split(':').map(Number);
+    tsSeconds = parts.length === 3
+      ? (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0)
+      : (parts[0] || 0) * 60 + (parts[1] || 0);
+  } else if (tsRaw.endsWith('%')) {
+    tsSeconds = Math.max(0, parseFloat(tsRaw) / 100);
+  } else {
+    tsSeconds = Math.max(0, parseFloat(tsRaw) || 0);
+  }
+
+  // Use seekInput + frames(1) + explicit output — far more reliable than .screenshots()
+  await new Promise<void>((resolve, reject) => {
+    ffmpeg(inputPath)
+      .seekInput(tsSeconds)
+      .frames(1)
+      .format('image2')
+      .output(outputPath)
+      .on('end', () => resolve())
+      .on('error', (err: Error) => reject(new Error(`FFmpeg: ${err.message}`)))
+      .run();
+  });
+
+  if (!fs.existsSync(outputPath)) {
+    throw new Error('FFmpeg ran but produced no output file');
+  }
+
+  const frameBuffer = fs.readFileSync(outputPath);
+  const result = bufferToDataUrl(frameBuffer, 'image/jpeg');
+
+  // Cleanup temp files only
+  if (tmpInputCreated && fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
+  if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+
+  return result;
+}
+
+
+/** Extract scalar output value from a node. */
+function extractNodeOutput(nodeType: string, data: any): any {
+  switch (nodeType) {
+    case 'text':         return data.text        ?? '';
+    case 'uploadImage':  return data.image_url   ?? '';
+    case 'uploadVideo':  return data.video_url   ?? '';
+    case 'llm':          return data.output      ?? '';
+    case 'cropImage':    return data.output      ?? data.image_url ?? '';
+    case 'extractFrame': return data.output      ?? '';
+    default:
+      return data.output ?? data.text ?? data.image_url ?? data.video_url ?? '';
+  }
+}
+
+/** Propagate a value from source → downstream nodes via edges. */
+function propagateOutput(nodeId: string, outputVal: any, edges: any[], nodeState: Map<string, any>) {
+  for (const edge of edges.filter((e: any) => e.source === nodeId)) {
+    const targetState  = nodeState.get(edge.target) ?? {};
+    const handle       = edge.targetHandle;
+
+    if (handle === 'images') {
+      const existing = targetState[handle];
+      if (Array.isArray(existing)) {
+        nodeState.set(edge.target, { ...targetState, [handle]: [...existing, outputVal] });
+      } else if (existing) {
+        nodeState.set(edge.target, { ...targetState, [handle]: [existing, outputVal] });
+      } else {
+        nodeState.set(edge.target, { ...targetState, [handle]: [outputVal] });
+      }
+    } else {
+      nodeState.set(edge.target, { ...targetState, [handle]: outputVal });
+    }
+  }
+}
+
+// ── Route handler ─────────────────────────────────────────────────────────────
+
 export async function POST(req: Request) {
   const { userId } = await auth();
-  
-  if (!userId) {
-    return new NextResponse("Unauthorized", { status: 401 });
-  }
+  if (!userId) return new NextResponse('Unauthorized', { status: 401 });
 
   try {
     const { workflowId, scope, nodeIds, nodes, edges } = await req.json();
 
-    // In a real app we'd verify the workflow belongs to the user
     let user = await prisma.user.findUnique({ where: { clerkId: userId } });
     if (!user) {
       user = await prisma.user.create({ data: { clerkId: userId, email: `${userId}@example.com` } });
     }
 
     let actualWorkflowId = workflowId;
-    if (workflowId === 'default') {
-      // Find or create a default workflow for the sake of the exercise
+    if (!workflowId || workflowId === 'default') {
       let wf = await prisma.workflow.findFirst({ where: { userId: user.id } });
       if (!wf) {
-        wf = await prisma.workflow.create({ data: { name: "Default Workflow", userId: user.id } });
+        wf = await prisma.workflow.create({ data: { name: 'Default Workflow', userId: user.id } });
       }
       actualWorkflowId = wf.id;
+    } else {
+      // Verify this workflow belongs to the user
+      const wf = await prisma.workflow.findFirst({ where: { id: workflowId, userId: user.id } });
+      if (!wf) {
+        let fallback = await prisma.workflow.findFirst({ where: { userId: user.id } });
+        if (!fallback) {
+          fallback = await prisma.workflow.create({ data: { name: 'Default Workflow', userId: user.id } });
+        }
+        actualWorkflowId = fallback.id;
+      }
     }
 
     const run = await prisma.workflowRun.create({
-      data: {
-        workflowId: actualWorkflowId,
-        status: "running",
-      }
+      data: { workflowId: actualWorkflowId, status: 'running' },
     });
 
-    // Execute logic asynchronously
-    // In production, you'd send this to a queue or Trigger.dev orchestration task.
-    // For this exercise, we will execute it in the background of this route or await it if Vercel allows.
-    // We will await it here for simplicity.
-    
-    // Build DAG
-    const adjList = new Map<string, string[]>();
+    // ── Build DAG ──────────────────────────────────────────────────────────
+    const adjList  = new Map<string, string[]>();
     const inDegree = new Map<string, number>();
-    
-    // Initialize
-    nodes.forEach((n: any) => {
-      adjList.set(n.id, []);
-      inDegree.set(n.id, 0);
-    });
-
+    nodes.forEach((n: any) => { adjList.set(n.id, []); inDegree.set(n.id, 0); });
     edges.forEach((e: any) => {
       adjList.get(e.source)?.push(e.target);
-      inDegree.set(e.target, (inDegree.get(e.target) || 0) + 1);
+      inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1);
     });
 
-    // We need to resolve node data dynamically because outputs become inputs
-    const nodeState = new Map<string, any>(nodes.map((n: any) => [n.id, n.data]));
-
-    // Kahn's algorithm tailored for execution
+    const nodeState = new Map<string, any>(nodes.map((n: any) => [n.id, { ...n.data }]));
     const queue: string[] = [];
-    nodes.forEach((n: any) => {
-      if (inDegree.get(n.id) === 0) queue.push(n.id);
-    });
+    nodes.forEach((n: any) => { if (inDegree.get(n.id) === 0) queue.push(n.id); });
 
+    // ── Execute a single node ──────────────────────────────────────────────
     const executeNode = async (nodeId: string) => {
       const node = nodes.find((n: any) => n.id === nodeId);
       if (!node) return;
+      const data = nodeState.get(nodeId) ?? {};
 
-      const data = nodeState.get(nodeId);
-
-      // Create execution record
       const execRecord = await prisma.nodeExecution.create({
-        data: {
-          runId: run.id,
-          nodeId: node.id,
-          nodeType: node.type,
-          status: "running",
-          inputData: data,
-          startedAt: new Date(),
-        }
+        data: { runId: run.id, nodeId: node.id, nodeType: node.type, status: 'running', inputData: data, startedAt: new Date() },
       });
 
       try {
-        let outputData: any = null;
+        let outputVal: any = null;
 
-        // Simulate execution time for other nodes
-        if (node.type !== 'llm') {
-          await new Promise(r => setTimeout(r, 1500));
-        }
-
+        // ── LLM via Groq (or Pollinations image gen) ──────────────────────
         if (node.type === 'llm') {
-          const systemPrompt = data.system_prompt || "You are a helpful assistant.";
-          let userMessage = data.user_message || "Hello";
-          
-          // Append image info to user message if present (Groq vision model or just text context)
-          if (data.images) {
-             userMessage += `\n[Image Provided: ${data.images}]`;
+          const systemPrompt = (data.system_prompt as string) || 'You are a helpful assistant.';
+          const userMessage  = (data.user_message  as string) || 'Hello';
+          const model        = (data.model         as string) || 'llama-3.1-8b-instant';
+
+          // ── Image Gen branch (Pollinations.ai — free, no key) ────────────
+          if (model === 'pollinations-flux') {
+            const prompt = userMessage;
+            if (!prompt || prompt === 'Hello') throw new Error('Connect a Text node to the Prompt handle and enter an image description.');
+            const imgW = (data.img_width  as number) || 512;
+            const imgH = (data.img_height as number) || 512;
+            const encoded = encodeURIComponent(prompt);
+            const polUrl = `https://image.pollinations.ai/prompt/${encoded}?width=${imgW}&height=${imgH}&model=flux&nologo=true&seed=${Date.now()}`;
+            const imgRes = await fetch(polUrl, { signal: AbortSignal.timeout(60_000) });
+            if (!imgRes.ok) throw new Error(`Pollinations API error: ${imgRes.status}`);
+            const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+            outputVal = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
+          } else {
+
+          // ── Groq branch ───────────────────────────────────────────────────
+          const imagesRaw = data.images;
+
+
+          const imageList: string[] = Array.isArray(imagesRaw)
+            ? imagesRaw.filter(Boolean)
+            : imagesRaw ? [String(imagesRaw)] : [];
+
+          const base64Images = imageList.filter(u => u.startsWith('data:image/'));
+          const hasImages    = base64Images.length > 0;
+
+          let groqBody: any;
+          if (hasImages) {
+            const visionModel =
+              model === 'llama-3.1-8b-instant' || model === 'mixtral-8x7b-32768'
+                ? 'meta-llama/llama-4-scout-17b-16e-instruct'
+                : model;
+
+            const userContent: any[] = [{ type: 'text', text: userMessage }];
+            for (const b64 of base64Images) {
+              userContent.push({ type: 'image_url', image_url: { url: b64 } });
+            }
+            groqBody = {
+              model: visionModel,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user',   content: userContent  },
+              ],
+            };
+          } else {
+            let finalUserMessage = userMessage;
+            const externalUrls = imageList.filter(u => u.startsWith('http'));
+            if (externalUrls.length > 0) finalUserMessage += `\n\n[Images: ${externalUrls.join(', ')}]`;
+            groqBody = {
+              model,
+              messages: [
+                { role: 'system', content: systemPrompt      },
+                { role: 'user',   content: finalUserMessage  },
+              ],
+            };
           }
 
-          const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Authorization": `Bearer ${process.env.GROQ_API_KEY}`,
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              model: data.model || "llama-3.1-8b-instant",
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userMessage }
-              ]
-            })
+          const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(groqBody),
           });
-          
+
           if (!response.ok) {
-            const errorText = await response.text();
-            console.error("Groq API Error:", errorText);
-            throw new Error(`Groq API Error: ${response.status}`);
+            const errText = await response.text();
+            throw new Error(`Groq API error (${response.status}): ${errText}`);
           }
-          
           const resData = await response.json();
-          outputData = { output: resData.choices[0].message.content };
+          outputVal = resData.choices[0].message.content;
+
+          } // end Groq else block
+
+
+        // ── Crop Image via Sharp ──────────────────────────────────────────
         } else if (node.type === 'cropImage') {
-          outputData = { image_url: data.image_url || "https://images.unsplash.com/photo-1575936123452-b67c3203c357?q=80&w=400" };
+          const imageUrl = (data.image_url as string) || '';
+          if (!imageUrl) throw new Error('No image connected to Crop node. Connect an Upload Image node first.');
+
+          outputVal = await cropImage(
+            imageUrl,
+            data.x_percent      ?? 0,
+            data.y_percent      ?? 0,
+            data.width_percent  ?? 100,
+            data.height_percent ?? 100
+          );
+
+        // ── Extract Frame via FFmpeg ───────────────────────────────────────
         } else if (node.type === 'extractFrame') {
-          outputData = { image_url: data.video_url || "https://images.unsplash.com/photo-1575936123452-b67c3203c357?q=80&w=400" };
+          const videoUrl = (data.video_url as string) || '';
+          if (!videoUrl) throw new Error('No video connected to Extract Frame node. Connect an Upload Video node first.');
+
+          outputVal = await extractFrame(videoUrl, data.timestamp ?? 0);
+
+        // ── Image Generation via Pollinations.ai (free, no API key) ──────
+        } else if (node.type === 'imageGen') {
+          const prompt = (data.prompt as string) || (data.inline_prompt as string) || '';
+          if (!prompt) throw new Error('No prompt provided. Type a prompt or connect a Text node to the Prompt handle.');
+
+          const imgW = (data.width  as number) || 512;
+          const imgH = (data.height as number) || 512;
+
+          const encoded = encodeURIComponent(prompt);
+          const url = `https://image.pollinations.ai/prompt/${encoded}?width=${imgW}&height=${imgH}&model=flux&nologo=true&seed=${Date.now()}`;
+
+          const imgRes = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+          if (!imgRes.ok) throw new Error(`Pollinations API error: ${imgRes.status}`);
+
+          const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+          outputVal = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
+
+        // ── Pass-through for all other node types ─────────────────────────
         } else {
-          outputData = data;
+          outputVal = extractNodeOutput(node.type, data);
         }
 
-        let outputVal = outputData;
-        if (outputData && outputData.output) outputVal = outputData.output;
-        else if (outputData && outputData.image_url) outputVal = outputData.image_url;
-        else if (outputData && outputData.video_url) outputVal = outputData.video_url;
-        else if (outputData && typeof outputData.text === 'string') outputVal = outputData.text;
-        else if (typeof outputData === 'string') outputVal = outputData;
 
-        // Update the current node's state with success and output
-        nodeState.set(nodeId, { ...data, executionState: 'idle', output: outputVal });
-
+        nodeState.set(nodeId, { ...data, executionState: 'success', output: outputVal, error: undefined });
         await prisma.nodeExecution.update({
           where: { id: execRecord.id },
-          data: { status: "completed", outputData, completedAt: new Date() }
+          data: { status: 'completed', outputData: { output: typeof outputVal === 'string' && outputVal.length > 5000 ? '[base64 image]' : outputVal }, completedAt: new Date() },
         });
-
-        // Pass output to connected nodes
-        const edgesFromNode = edges.filter((e: any) => e.source === nodeId);
-        for (const edge of edgesFromNode) {
-          const targetId = edge.target;
-          const targetHandle = edge.targetHandle;
-          
-          const targetState = nodeState.get(targetId) || {};
-          nodeState.set(targetId, { ...targetState, [targetHandle]: outputVal });
-        }
+        propagateOutput(nodeId, outputVal, edges, nodeState);
 
       } catch (err: any) {
-        // Fallback mock output for demonstration if trigger fails
-        let mockOutput = "Mock Output: Trigger.dev execution failed or skipped.";
-        if (node.type === 'llm') mockOutput = "Here is a simulated LLM response since the real execution failed.";
-        else if (node.type === 'cropImage') mockOutput = data.image_url || "https://images.unsplash.com/photo-1575936123452-b67c3203c357?q=80&w=400";
-        else if (node.type === 'extractFrame') mockOutput = data.video_url || "https://images.unsplash.com/photo-1575936123452-b67c3203c357?q=80&w=400";
-
-        nodeState.set(nodeId, { ...data, executionState: 'idle', output: mockOutput, error: err.message });
-        
+        const errMsg = err?.message ?? 'Execution failed';
+        nodeState.set(nodeId, { ...data, executionState: 'error', error: errMsg, output: undefined });
         await prisma.nodeExecution.update({
           where: { id: execRecord.id },
-          data: { status: "failed", error: err.message, completedAt: new Date() }
+          data: { status: 'failed', error: errMsg, completedAt: new Date() },
         });
-        
-        // Pass mock output so workflow can continue
-        const edgesFromNode = edges.filter((e: any) => e.source === nodeId);
-        for (const edge of edgesFromNode) {
-          const targetId = edge.target;
-          const targetHandle = edge.targetHandle;
-          const targetState = nodeState.get(targetId) || {};
-          nodeState.set(targetId, { ...targetState, [targetHandle]: mockOutput });
-        }
       }
     };
 
-    // Note: To truly handle it in background on Vercel without blocking the response,
-    // we should use `waitUntil` or another orchestration tool.
-    // For this prompt, we'll process it and return the run ID.
-    // We'll process synchronously to complete the workflow.
-    
+    // ── Topological execution (sequential to avoid state races) ───────────
     const processQueue = async () => {
       while (queue.length > 0) {
         const batch = [...queue];
-        queue.length = 0; // clear queue
+        queue.length = 0;
 
-        // Execute batch in parallel
-        await Promise.all(batch.map(async (nodeId) => {
-          // If scope applies, check if we should run it
-          if ((scope === 'full') || (scope === 'selected' && nodeIds.includes(nodeId)) || (scope === 'single' && nodeIds.includes(nodeId))) {
+        for (const nodeId of batch) {
+          const inScope =
+            scope === 'full' ||
+            (scope === 'selected' && nodeIds.includes(nodeId)) ||
+            (scope === 'single'   && nodeIds.includes(nodeId));
+
+          if (inScope) {
             await executeNode(nodeId);
           } else {
-             // If skipped, mark it as idle in nodeState
-             const targetState = nodeState.get(nodeId);
-             nodeState.set(nodeId, { ...targetState, executionState: 'idle' });
+            const node = nodes.find((n: any) => n.id === nodeId);
+            propagateOutput(nodeId, extractNodeOutput(node?.type ?? '', nodeState.get(nodeId) ?? {}), edges, nodeState);
           }
 
-          const neighbors = adjList.get(nodeId) || [];
-          for (const neighbor of neighbors) {
-            const currentDegree = inDegree.get(neighbor) || 0;
-            inDegree.set(neighbor, currentDegree - 1);
-            if (inDegree.get(neighbor) === 0) {
-              queue.push(neighbor);
-            }
+          for (const neighbour of adjList.get(nodeId) ?? []) {
+            const deg = (inDegree.get(neighbour) ?? 0) - 1;
+            inDegree.set(neighbour, deg);
+            if (deg === 0) queue.push(neighbour);
           }
-        }));
+        }
       }
-
-      await prisma.workflowRun.update({
-        where: { id: run.id },
-        data: { status: "completed" }
-      });
+      await prisma.workflowRun.update({ where: { id: run.id }, data: { status: 'completed' } });
     };
 
-    // Await processQueue instead of fire-and-forget to return updated state to frontend
     try {
       await processQueue();
-    } catch (err) {
-      console.error("Workflow failed", err);
-      await prisma.workflowRun.update({
-        where: { id: run.id },
-        data: { status: "failed" }
-      });
+    } catch {
+      await prisma.workflowRun.update({ where: { id: run.id }, data: { status: 'failed' } });
     }
 
     const finalNodes = Array.from(nodeState.entries()).map(([id, data]) => ({ id, data }));
     return NextResponse.json({ runId: run.id, finalNodes });
-  } catch (error) {
-    console.error("Error starting run", error);
-    return new NextResponse("Internal Server Error", { status: 500 });
+
+  } catch (error: any) {
+    return new NextResponse(error.message ?? 'Internal Server Error', { status: 500 });
   }
 }

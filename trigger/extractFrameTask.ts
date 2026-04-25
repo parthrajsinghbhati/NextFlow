@@ -39,7 +39,7 @@ export const extractFrameNode = task({
         .on('error', reject)
         .screenshots({
           count: 1,
-          timestamps: [ts],
+          timestamps: [String(ts)],
           filename: outputFilename,
           folder: tempOutputDir,
         });
@@ -61,7 +61,7 @@ export const extractFrameNode = task({
             robot: "/upload/handle"
           }
         }
-      }, (err, result) => {
+      }, (err: any, result: any) => {
         if (err) return reject(err);
         resolve(result);
       });
