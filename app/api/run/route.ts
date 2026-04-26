@@ -290,7 +290,6 @@ export async function POST(req: Request) {
           // Vision models: pass ALL image URLs (https:// Cloudinary or base64) as image_url blocks
           const VISION_MODELS = new Set([
             'meta-llama/llama-4-scout-17b-16e-instruct',
-            'meta-llama/llama-4-maverick-17b-128e-instruct',
           ]);
 
           const allImages = [...new Set(imageList.filter(u => u.startsWith('data:image/') || u.startsWith('http')))].slice(0, 5);
@@ -315,7 +314,7 @@ export async function POST(req: Request) {
             // Text-only model — mention URLs in text so user knows images were passed
             let finalUserMessage = userMessage;
             if (imageList.length > 0) {
-              finalUserMessage += `\n\n[Note: images were provided but this model cannot see them. Switch to Llama 4 Scout 17B 👁 or Maverick 17B 👁 for vision.]`;
+              finalUserMessage += `\n\n[Note: images were provided but this model cannot see them. Switch to Llama 4 Scout 17B for vision.]`;
             }
             groqBody = {
               model,

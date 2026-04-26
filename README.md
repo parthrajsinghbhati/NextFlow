@@ -34,7 +34,6 @@ NextFlow is a full-stack web application that lets you visually assemble AI pipe
 
 **Vision (image + text, via Groq)**
 - Llama 4 Scout 17B
-- Llama 4 Maverick 17B
 
 **Image generation (free, no API key)**
 - FLUX via Pollinations.ai — type a prompt, get a 512×512 to 1024×1024 image

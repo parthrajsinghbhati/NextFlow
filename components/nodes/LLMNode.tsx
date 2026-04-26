@@ -100,11 +100,10 @@ export function LLMNode({ id, data }: NodeProps) {
           <option value="gemma2-9b-it">Gemma 2 9B</option>
         </optgroup>
         <optgroup label="Vision (Image + Text)">
-          <option value="meta-llama/llama-4-scout-17b-16e-instruct">Llama 4 Scout 17B 👁</option>
-          <option value="meta-llama/llama-4-maverick-17b-128e-instruct">Llama 4 Maverick 17B 👁</option>
+          <option value="meta-llama/llama-4-scout-17b-16e-instruct">Llama 4 Scout 17B</option>
         </optgroup>
         <optgroup label="Image Generation">
-          <option value={IMAGE_GEN_MODEL}>FLUX (free)</option>
+          <option value={IMAGE_GEN_MODEL}>FLUX</option>
         </optgroup>
       </select>
 

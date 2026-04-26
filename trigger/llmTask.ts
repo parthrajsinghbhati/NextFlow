@@ -3,7 +3,6 @@ import { task } from "@trigger.dev/sdk/v3";
 // Vision-capable models that support image_url content blocks
 const VISION_MODELS = new Set([
   "meta-llama/llama-4-scout-17b-16e-instruct",
-  "meta-llama/llama-4-maverick-17b-128e-instruct",
 ]);
 
 export const runLlmNode = task({
