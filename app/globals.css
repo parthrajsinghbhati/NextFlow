@@ -53,3 +53,36 @@ body {
 .custom-scrollbar:hover::-webkit-scrollbar-thumb {
   background-color: #555;
 }
+
+/* Connection pulsating effect */
+@keyframes edgePulse {
+  0%, 100% {
+    stroke-width: 1.5;
+    stroke-opacity: 0.4;
+    stroke: #ca8a04;
+  }
+  50% {
+    stroke-width: 2.2;
+    stroke-opacity: 1;
+    stroke: #eab308;
+  }
+}
+
+.react-flow__edge-path {
+  animation: none !important;
+}
+
+.edge-running {
+  animation: edgePulse 1s ease-in-out infinite !important;
+  stroke: #fbbf24 !important; /* Brighter gold when running */
+  stroke-width: 3px !important;
+  filter: drop-shadow(0 0 6px #ca8a04);
+}
+
+.react-flow__edge.selected .react-flow__edge-path {
+  stroke: #fbbf24 !important;
+  stroke-width: 3 !important;
+  animation: none;
+}
+
+

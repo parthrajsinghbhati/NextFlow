@@ -12,43 +12,14 @@ import {
 } from '@xyflow/react';
 import { v4 as uuidv4 } from 'uuid';
 
-export type AppNode = Node;
+import { AppNode, WorkflowHistoryEntry, Snapshot, WorkflowState } from './types';
 
-export type NodeExecutionType = {
-  id: string;
-  nodeId: string;
-  nodeType: string;
-  status: string;
-  inputData?: any;
-  outputData?: any;
-  error?: string;
-  startedAt?: Date;
-  completedAt?: Date;
-};
 
-export type WorkflowHistoryEntry = {
-  id: string;
-  workflowId: string;
-  status: string;
-  createdAt: Date;
-  updatedAt: Date;
-  executions: NodeExecutionType[];
-  // Optional snapshot for restore
-  snapshotNodes?: AppNode[];
-  snapshotEdges?: Edge[];
-};
-
-type Snapshot = {
-  nodes: AppNode[];
-  edges: Edge[];
-};
-
-// Approximate node dimensions (px) for collision detection
 const NODE_WIDTH  = 260;
 const NODE_HEIGHT = 220;
 const GRID_STEP   = 20;
 
-/** Find the first grid-aligned position that doesn't overlap any existing node. */
+
 function findFreePosition(
   preferred: { x: number; y: number },
   existing: AppNode[]
@@ -65,7 +36,7 @@ function findFreePosition(
   let y = snap(preferred.y);
   if (!overlaps(x, y)) return { x, y };
 
-  // Spiral outward in grid steps until a free spot is found
+
   for (let radius = 1; radius <= 20; radius++) {
     const candidates = [
       { x: x + radius * (NODE_WIDTH + GRID_STEP), y },
@@ -79,49 +50,13 @@ function findFreePosition(
       if (!overlaps(c.x, c.y)) return c;
     }
   }
-  // Fallback: offset the preferred position
+
   return { x: x + NODE_WIDTH + GRID_STEP, y: y + NODE_HEIGHT + GRID_STEP };
 }
 
-interface WorkflowState {
-  // State
-  nodes: AppNode[];
-  edges: Edge[];
-  workflowId: string;
-  workflowHistory: WorkflowHistoryEntry[];
-  selectedNodes: string[];
-  undoStack: Snapshot[];
-  redoStack: Snapshot[];
 
-  // History Preview
-  previewRunId: string | null;
-  originalSnapshot: Snapshot | null;
 
-  // React Flow native handlers
-  onNodesChange: OnNodesChange<AppNode>;
-  onEdgesChange: OnEdgesChange;
-  onConnect: OnConnect;
 
-  // Actions
-  addNode: (type: string, position: { x: number; y: number }, id?: string, data?: any) => void;
-  updateNodeData: (nodeId: string, data: any) => void;
-  removeNode: (nodeId: string) => void;
-  addEdge: (edge: Edge | any) => void;
-  removeEdge: (edgeId: string) => void;
-  setSelectedNodes: (ids: string[]) => void;
-  undo: () => void;
-  redo: () => void;
-  saveSnapshot: () => void;
-  setWorkflowId: (id: string) => void;
-  runWorkflow: (scope: 'full' | 'selected' | 'single', nodeId?: string) => Promise<void>;
-  setNodeExecutionState: (nodeId: string, state: 'idle' | 'running' | 'success' | 'error', error?: string, output?: any) => void;
-  addHistoryEntry: (run: WorkflowHistoryEntry) => void;
-  setNodesAndEdges: (nodes: AppNode[], edges: Edge[]) => void;
-  setPreviewRun: (run: WorkflowHistoryEntry | any | null) => void;
-  applyPreview: () => void;
-}
-
-// Cycle detection utility
 const hasCycle = (node: AppNode, nodes: AppNode[], edges: Edge[], visited = new Set<string>()): boolean => {
   if (visited.has(node.id)) return true;
   visited.add(node.id);
@@ -305,8 +240,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       });
       previewEdges = run.snapshotEdges;
     } else if (run.executions && run.executions.length > 0) {
-      // Fallback for older runs without snapshots
-      // Try to reconstruct status overlay on current nodes, or create nodes from executions
+
+
       previewNodes = run.executions.map((exec: any, idx: number) => {
         const existing = newOriginalSnapshot.nodes.find(n => n.id === exec.nodeId);
         return {
@@ -342,7 +277,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     } else if (scope === 'selected') {
       targetNodeIds = get().selectedNodes;
     } else {
-      // Only include nodes that are actually connected (have at least one edge)
+
       const connectedNodeIds = new Set<string>();
       edges.forEach((e: any) => { connectedNodeIds.add(e.source); connectedNodeIds.add(e.target); });
       targetNodeIds = nodes.filter(n => connectedNodeIds.has(n.id)).map(n => n.id);
@@ -350,8 +285,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     if (targetNodeIds.length === 0) return;
 
-    // Mark ONLY the directly targeted nodes as running (not all ancestors)
-    // Ancestors will be marked running only when they actually begin executing
+
+
     set({
       nodes: get().nodes.map(n => {
         if (!targetNodeIds.includes(n.id)) return n;
@@ -361,7 +296,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     });
 
     try {
-      // Build a clean copy: clear accumulated images from LLM nodes but preserve all other data (including text)
+
       const cleanedNodes = nodes.map((n: any) =>
         n.type === 'llm' ? { ...n, data: { ...n.data, images: undefined } } : n
       );
@@ -390,7 +325,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
           nodes: get().nodes.map(n => {
             const finalNode = data.finalNodes.find((fn: any) => fn.id === n.id);
             if (finalNode) {
-              // Strip images out so they don't persist in client state and accumulate next run
+
               const { images: _images, ...cleanData } = finalNode.data ?? {};
               return { ...n, data: { ...n.data, ...cleanData } };
             }

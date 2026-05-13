@@ -35,14 +35,14 @@ export function LLMNode({ id, data }: NodeProps) {
   const imgH = (data.img_height as number) || 512;
   const currentSize = `${imgW} × ${imgH}`;
 
-  // ── Native wheel listener — prevents canvas pan when scrolling output ──
+
   useEffect(() => {
     const el = outputRef.current;
     if (!el) return;
     const stop = (e: WheelEvent) => e.stopImmediatePropagation();
     el.addEventListener('wheel', stop, { passive: true });
     return () => el.removeEventListener('wheel', stop);
-  }, [output]); // re-bind when output changes (element may re-render)
+  }, [output]);
 
   const handleDownload = () => {
     if (!output) return;
@@ -68,7 +68,7 @@ export function LLMNode({ id, data }: NodeProps) {
         position: 'relative',
       }}
     >
-      {/* Header */}
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           {isImageGen
@@ -83,7 +83,7 @@ export function LLMNode({ id, data }: NodeProps) {
         </button>
       </div>
 
-      {/* Model selector */}
+
       <select
         value={model}
         onChange={(e) => updateNodeData(id, { model: e.target.value, output: undefined, error: undefined })}
@@ -110,7 +110,7 @@ export function LLMNode({ id, data }: NodeProps) {
         </optgroup>
       </select>
 
-      {/* Size selector — image gen only */}
+
       {isImageGen && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
           <span style={{ fontSize: '10px', color: '#6b7280', whiteSpace: 'nowrap' }}>Size</span>
@@ -127,7 +127,7 @@ export function LLMNode({ id, data }: NodeProps) {
         </div>
       )}
 
-      {/* Input handles */}
+
       <div style={{ position: 'relative', height: isImageGen ? '48px' : '80px', marginTop: '4px' }}>
         {!isImageGen && (
           <>
@@ -155,7 +155,7 @@ export function LLMNode({ id, data }: NodeProps) {
         )}
       </div>
 
-      {/* Run / Generate button */}
+
       <button
         onClick={() => runWorkflow('single', id)}
         disabled={isRunning}
@@ -178,14 +178,14 @@ export function LLMNode({ id, data }: NodeProps) {
         }
       </button>
 
-      {/* Error */}
+
       {error && !isRunning && (
         <div style={{ marginTop: '8px', padding: '8px', background: 'rgba(127,29,29,0.4)', border: '1px solid #7f1d1d', borderRadius: '6px', fontSize: '11px', color: '#f87171', wordBreak: 'break-word' }}>
           {error}
         </div>
       )}
 
-      {/* Output */}
+
       {output && !isRunning && (
         <div style={{ marginTop: '8px' }}>
           {isImageOutput ? (
