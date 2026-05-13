@@ -231,7 +231,12 @@ export async function POST(req: Request) {
     }
 
     const run = await prisma.workflowRun.create({
-      data: { workflowId: actualWorkflowId, status: 'running' },
+      data: {
+        workflowId: actualWorkflowId,
+        status: 'running',
+        snapshotNodes: nodes,
+        snapshotEdges: edges,
+      },
     });
 
     // ── Build DAG ──────────────────────────────────────────────────────────
@@ -387,7 +392,7 @@ export async function POST(req: Request) {
         nodeState.set(nodeId, { ...data, executionState: 'success', output: outputVal, error: undefined });
         await prisma.nodeExecution.update({
           where: { id: execRecord.id },
-          data: { status: 'completed', outputData: { output: typeof outputVal === 'string' && outputVal.length > 5000 ? '[base64 image]' : outputVal }, completedAt: new Date() },
+          data: { status: 'completed', outputData: { output: outputVal }, completedAt: new Date() },
         });
         propagateOutput(nodeId, outputVal, edges, nodeState);
 
@@ -401,22 +406,32 @@ export async function POST(req: Request) {
       }
     };
 
-    // ── Topological execution (sequential to avoid state races) ───────────
+    // ── Topological execution: parallel within each level ─────────────────
+    // Nodes in the same topological batch have no dependencies on each other,
+    // so they are safe to run concurrently via Promise.all.
     const processQueue = async () => {
+      let anyFailed = false;
       while (queue.length > 0) {
         const batch = [...queue];
         queue.length = 0;
 
-        for (const nodeId of batch) {
+        // Run all nodes in this batch in parallel
+        await Promise.all(batch.map(async (nodeId) => {
           const inScope = nodeIds.includes(nodeId);
 
           if (inScope) {
             await executeNode(nodeId);
+            // Check if this node errored
+            const ns = nodeState.get(nodeId);
+            if (ns?.executionState === 'error') anyFailed = true;
           } else {
             const node = nodes.find((n: any) => n.id === nodeId);
             propagateOutput(nodeId, extractNodeOutput(node?.type ?? '', nodeState.get(nodeId) ?? {}), edges, nodeState);
           }
+        }));
 
+        // After parallel batch completes, update in-degrees for next wave
+        for (const nodeId of batch) {
           for (const neighbour of adjList.get(nodeId) ?? []) {
             const deg = (inDegree.get(neighbour) ?? 0) - 1;
             inDegree.set(neighbour, deg);
@@ -424,7 +439,10 @@ export async function POST(req: Request) {
           }
         }
       }
-      await prisma.workflowRun.update({ where: { id: run.id }, data: { status: 'completed' } });
+      await prisma.workflowRun.update({
+        where: { id: run.id },
+        data: { status: anyFailed ? 'failed' : 'completed' },
+      });
     };
 
     try {

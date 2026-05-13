@@ -14,7 +14,10 @@ export function UploadVideoNode({ id, data }: NodeProps) {
   const [videoDims, setVideoDims]   = useState<{ w: number; h: number } | null>(null);
 
   const executionState = data.executionState as string;
-  const isRunning = executionState === 'running';
+  const isUpstreamOfRunning = useWorkflowStore(s => 
+    s.edges.some(e => e.source === id && s.nodes.find(n => n.id === e.target)?.data?.executionState === 'running')
+  );
+  const isRunning = executionState === 'running' || isUpstreamOfRunning;
   const isSuccess = executionState === 'success';
   const isError   = executionState === 'error';
 

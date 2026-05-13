@@ -7,7 +7,10 @@ export function CropImageNode({ id, data }: NodeProps) {
   const edges = useEdges();
   
   const executionState = data.executionState as string;
-  const isRunning = executionState === 'running';
+  const isUpstreamOfRunning = useWorkflowStore(s => 
+    s.edges.some(e => e.source === id && s.nodes.find(n => n.id === e.target)?.data?.executionState === 'running')
+  );
+  const isRunning = executionState === 'running' || isUpstreamOfRunning;
   const isSuccess = executionState === 'success';
   const isError = executionState === 'error';
   const error = data.error as string;
@@ -124,9 +127,16 @@ export function CropImageNode({ id, data }: NodeProps) {
           </div>
         )}
 
-        {outputUrl && !isRunning && (
-          <div style={{ marginTop: '8px' }}>
+        {outputUrl && outputUrl !== '[base64 image]' && !isRunning && (
+          <div style={{ marginTop: '8px', position: 'relative' }}>
             <img src={outputUrl} alt="Cropped" style={{ width: '100%', borderRadius: '6px', border: '1px solid #333' }} />
+            <a 
+              href={outputUrl} 
+              download={`crop-${id}.jpg`}
+              style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(0,0,0,0.8)', color: 'white', padding: '4px 8px', borderRadius: '4px', fontSize: '10px', textDecoration: 'none', border: '1px solid #333', cursor: 'pointer' }}
+            >
+              Download
+            </a>
           </div>
         )}
       </div>

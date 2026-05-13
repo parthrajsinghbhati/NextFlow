@@ -8,10 +8,8 @@ import {
   BackgroundVariant,
   Panel,
   useReactFlow,
-  ReactFlowProvider,
   SelectionMode,
   Connection,
-  Edge
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useWorkflowStore } from "@/store/workflowStore";
@@ -21,7 +19,7 @@ import { UploadVideoNode } from "../nodes/UploadVideoNode";
 import { LLMNode } from "../nodes/LLMNode";
 import { CropImageNode } from "../nodes/CropImageNode";
 import { ExtractFrameNode } from "../nodes/ExtractFrameNode";
-import { Play, Undo, Redo, Maximize, Download, Upload } from "lucide-react";
+import { Undo, Redo, Maximize, Download, Upload } from "lucide-react";
 import toast from "react-hot-toast";
 
 const nodeTypes = {
@@ -61,8 +59,10 @@ function CanvasContent({ workflowName = "Workflow" }: WorkflowCanvasProps) {
     setSelectedNodes,
     undo,
     redo,
-    runWorkflow,
-    setNodesAndEdges
+    setNodesAndEdges,
+    previewRunId,
+    setPreviewRun,
+    applyPreview
   } = useWorkflowStore();
   
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
@@ -176,13 +176,16 @@ function CanvasContent({ workflowName = "Workflow" }: WorkflowCanvasProps) {
         onNodesDelete={onNodesDelete}
         onDragOver={onDragOver}
         onDrop={onDrop}
+        onSelectionChange={handleSelectionChange}
         nodeTypes={nodeTypes}
         colorMode="dark"
         selectionMode={SelectionMode.Partial}
         deleteKeyCode={deleteKeyCode}
         multiSelectionKeyCode={multiSelectionKeyCode}
         defaultEdgeOptions={defaultEdgeOptions}
-        fitView
+        fitView={false}
+        minZoom={0.1}
+        maxZoom={2}
       >
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} color="#333" />
         <MiniMap 
@@ -199,7 +202,7 @@ function CanvasContent({ workflowName = "Workflow" }: WorkflowCanvasProps) {
             <Redo className="w-4 h-4" />
           </button>
           <div className="w-px h-6 bg-[#333] self-center mx-1" />
-          <button onClick={() => fitView()} className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded transition-colors" title="Fit View">
+          <button onClick={() => fitView({ padding: 0.1, duration: 400 })} className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded transition-colors" title="Fit View">
             <Maximize className="w-4 h-4" />
           </button>
           <div className="w-px h-6 bg-[#333] self-center mx-1" />
@@ -211,6 +214,26 @@ function CanvasContent({ workflowName = "Workflow" }: WorkflowCanvasProps) {
             <input type="file" accept=".json" className="hidden" onChange={importJson} />
           </label>
         </Panel>
+
+        {previewRunId && (
+          <Panel position="top-center" className="mt-14 bg-amber-950/90 border border-amber-900/50 p-3 rounded-lg flex items-center gap-4 shadow-xl z-20 backdrop-blur-sm">
+            <span className="text-amber-200 text-sm font-medium">Previewing Historical Run</span>
+            <div className="flex gap-2">
+              <button 
+                onClick={() => applyPreview()}
+                className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold rounded transition-colors"
+              >
+                Restore
+              </button>
+              <button 
+                onClick={() => setPreviewRun(null)}
+                className="px-3 py-1 bg-[#1a1a1a] hover:bg-[#2a2a2a] text-gray-300 text-xs font-semibold rounded border border-[#333] transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </Panel>
+        )}
       </ReactFlow>
     </div>
   );

@@ -33,10 +33,12 @@ model WorkflowRun {
   id          String          @id @default(uuid())
   workflowId  String
   workflow    Workflow        @relation(fields: [workflowId], references: [id])
-  status      String          @default("pending") // pending, running, completed, failed
-  executions  NodeExecution[]
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  status        String          @default("pending") // pending, running, completed, failed
+  executions    NodeExecution[]
+  snapshotNodes Json?
+  snapshotEdges Json?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
 }
 
 model NodeExecution {

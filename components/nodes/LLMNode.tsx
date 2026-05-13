@@ -21,7 +21,10 @@ export function LLMNode({ id, data }: NodeProps) {
   const model         = (data.model as string) || 'llama-3.1-8b-instant';
   const isImageGen    = model === IMAGE_GEN_MODEL;
   const executionState = data.executionState as string;
-  const isRunning     = executionState === 'running';
+  const isUpstreamOfRunning = useWorkflowStore(s => 
+    s.edges.some(e => e.source === id && s.nodes.find(n => n.id === e.target)?.data?.executionState === 'running')
+  );
+  const isRunning = executionState === 'running' || isUpstreamOfRunning;
   const isSuccess     = executionState === 'success';
   const isError       = executionState === 'error';
   const error         = data.error  as string;

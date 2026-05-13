@@ -6,44 +6,25 @@ import { RightSidebar } from "@/components/sidebar/RightSidebar";
 import { WorkflowCanvas } from "@/components/canvas/WorkflowCanvas";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkflowStore } from "@/store/workflowStore";
-import { Loader2, ArrowLeft, Play, Save, CheckCircle2 } from "lucide-react";
+import { Loader2, ArrowLeft, Play, Save, CheckCircle2, LogOut } from "lucide-react";
 import { useRouter, useParams } from "next/navigation";
+import { useClerk } from "@clerk/nextjs";
 import toast from "react-hot-toast";
 
-const sampleNodes = [
-  { id: 'upload-image-1', type: 'uploadImage', position: { x: 100, y: 100 }, data: { executionState: 'idle' } },
-  { id: 'crop-1', type: 'cropImage', position: { x: 450, y: 100 }, data: { executionState: 'idle' } },
-  { id: 'text-system', type: 'text', position: { x: 100, y: 320 }, data: { executionState: 'idle', text: 'You are a professional marketing copywriter. Generate a compelling one-paragraph product description.' } },
-  { id: 'text-product', type: 'text', position: { x: 100, y: 500 }, data: { executionState: 'idle', text: 'Product: Wireless Bluetooth Headphones. Features: Noise cancellation, 30-hour battery, foldable design.' } },
-  { id: 'llm-1', type: 'llm', position: { x: 800, y: 200 }, data: { executionState: 'idle' } },
-  { id: 'upload-video-1', type: 'uploadVideo', position: { x: 100, y: 700 }, data: { executionState: 'idle' } },
-  { id: 'extract-1', type: 'extractFrame', position: { x: 450, y: 700 }, data: { executionState: 'idle', timestamp: '50%' } },
-  { id: 'text-social', type: 'text', position: { x: 800, y: 650 }, data: { executionState: 'idle', text: 'You are a social media manager. Create a tweet-length marketing post.' } },
-  { id: 'llm-2', type: 'llm', position: { x: 1200, y: 450 }, data: { executionState: 'idle' } },
-];
-
-const sampleEdges = [
-  { id: 'e1', source: 'upload-image-1', target: 'crop-1', sourceHandle: 'output', targetHandle: 'image_url', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e2', source: 'crop-1', target: 'llm-1', sourceHandle: 'output', targetHandle: 'images', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e3', source: 'text-system', target: 'llm-1', sourceHandle: 'output', targetHandle: 'system_prompt', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e4', source: 'text-product', target: 'llm-1', sourceHandle: 'output', targetHandle: 'user_message', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e5', source: 'upload-video-1', target: 'extract-1', sourceHandle: 'output', targetHandle: 'video_url', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e6', source: 'extract-1', target: 'llm-2', sourceHandle: 'output', targetHandle: 'images', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e7', source: 'llm-1', target: 'llm-2', sourceHandle: 'output', targetHandle: 'user_message', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e8', source: 'text-social', target: 'llm-2', sourceHandle: 'output', targetHandle: 'system_prompt', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-  { id: 'e9', source: 'crop-1', target: 'llm-2', sourceHandle: 'output', targetHandle: 'images', animated: true, style: { stroke: '#ca8a04', strokeWidth: 2 } },
-];
+// Removed sample workflow as user requested a clean canvas on new workflow.
 
 export default function WorkflowPage() {
-  const { setNodesAndEdges, setWorkflowId, nodes, edges } = useWorkflowStore();
+  const { setNodesAndEdges, setWorkflowId, nodes, edges, runWorkflow, setPreviewRun } = useWorkflowStore();
   const [loading, setLoading] = useState(true);
   const [workflowName, setWorkflowName] = useState("Untitled Workflow");
   const [isEditingName, setIsEditingName] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const router = useRouter();
   const params = useParams();
   const workflowId = params.id as string;
+  const { signOut } = useClerk();
 
   // Keep a ref always pointing to the latest state so event handlers/closures stay fresh
   const stateRef = useRef({ nodes, edges, workflowName, workflowId });
@@ -56,17 +37,19 @@ export default function WorkflowPage() {
       try {
         if (workflowId === 'new') {
           setWorkflowId('default');
-          setNodesAndEdges(sampleNodes, sampleEdges);
+          setNodesAndEdges([], []);
           setLoading(false);
           return;
         }
 
         setWorkflowId(workflowId);
+        setPreviewRun(null);
 
         const res = await fetch(`/api/workflows/${workflowId}`);
         if (res.ok) {
           const data = await res.json();
           setWorkflowName(data.name || "Untitled Workflow");
+          // Always restore exactly what was saved — empty canvas for new workflows
           if (data.nodes && data.nodes.length > 0) {
             setNodesAndEdges(data.nodes, data.edges || []);
           } else {
@@ -90,12 +73,13 @@ export default function WorkflowPage() {
 
   // Auto-save using sendBeacon (works even during page unload)
   const autoSaveBeacon = useCallback(() => {
+    if (loading) return;
     const { nodes: n, edges: e, workflowName: name, workflowId: wid } = stateRef.current;
     if (!wid || wid === 'new' || wid === 'default') return;
     const payload = JSON.stringify({ name, nodes: n, edges: e });
     const blob = new Blob([payload], { type: 'application/json' });
     navigator.sendBeacon(`/api/workflows/${wid}`, blob);
-  }, []);
+  }, [loading]);
 
   // Auto-save on tab close / page refresh
   useEffect(() => {
@@ -105,6 +89,7 @@ export default function WorkflowPage() {
   }, [autoSaveBeacon]);
 
   const handleSave = useCallback(async () => {
+    if (loading) return;
     const { nodes: n, edges: e, workflowName: name, workflowId: wid } = stateRef.current;
     if (!wid || wid === 'new' || wid === 'default') return;
     setIsSaving(true);
@@ -125,7 +110,7 @@ export default function WorkflowPage() {
     } finally {
       setIsSaving(false);
     }
-  }, []);
+  }, [loading]);
 
   // Back button: save first, then navigate
   const handleBack = useCallback(async () => {
@@ -136,12 +121,20 @@ export default function WorkflowPage() {
     router.push("/");
   }, [handleSave, router]);
 
-  const handleRun = async () => {
-    const { runWorkflow } = useWorkflowStore.getState();
+  const handleRun = useCallback(async () => {
+    setIsRunning(true);
     toast.success('Workflow started!');
-    await runWorkflow('full');
-  };
+    try {
+      await runWorkflow('full');
+    } finally {
+      setIsRunning(false);
+    }
+  }, [runWorkflow]);
 
+  const handleSignOut = useCallback(async () => {
+    await signOut();
+    router.push('/sign-in');
+  }, [signOut, router]);
 
   if (loading) {
     return (
@@ -169,8 +162,16 @@ export default function WorkflowPage() {
                 type="text"
                 value={workflowName}
                 onChange={(e) => setWorkflowName(e.target.value)}
-                onBlur={() => setIsEditingName(false)}
-                onKeyDown={(e) => e.key === 'Enter' && setIsEditingName(false)}
+                onBlur={() => {
+                  setIsEditingName(false);
+                  handleSave();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setIsEditingName(false);
+                    handleSave();
+                  }
+                }}
                 className="bg-[#1a1a1a] text-white font-semibold text-sm border border-[#2a2a2a] rounded px-2 py-1 outline-none"
                 autoFocus
               />
@@ -200,9 +201,20 @@ export default function WorkflowPage() {
             </button>
             <button 
               onClick={handleRun}
-              className="flex items-center gap-2 bg-[#ca8a04] hover:bg-[#a16207] text-white px-4 py-1.5 rounded-md text-sm font-medium transition-colors"
+              disabled={isRunning}
+              className="flex items-center gap-2 bg-[#ca8a04] hover:bg-[#a16207] text-white px-4 py-1.5 rounded-md text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <Play className="w-4 h-4" /> Run
+              {isRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+              {isRunning ? 'Running…' : 'Run'}
+            </button>
+            <div className="w-px h-6 bg-[#2a2a2a] mx-1" />
+            <button
+              onClick={handleSignOut}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-400 hover:text-red-400 hover:bg-[#1a1a1a] rounded-md transition-colors border border-transparent hover:border-red-900/30"
+              title="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:block">Sign out</span>
             </button>
           </div>
         </div>

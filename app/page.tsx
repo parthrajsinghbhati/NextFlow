@@ -1,9 +1,9 @@
 "use client";
 
-import { useUser } from "@clerk/nextjs";
+import { useUser, useClerk } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Plus, Search, ChevronDown, LayoutGrid, X, FileEdit, Trash2, Workflow } from "lucide-react";
+import { Plus, Search, ChevronDown, LayoutGrid, FileEdit, Trash2, Workflow, LogOut } from "lucide-react";
 import toast from "react-hot-toast";
 
 type WorkflowType = {
@@ -15,6 +15,7 @@ type WorkflowType = {
 
 export default function Dashboard() {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { signOut } = useClerk();
   const router = useRouter();
   const [workflows, setWorkflows] = useState<WorkflowType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,7 +31,7 @@ export default function Dashboard() {
   useEffect(() => {
     const fetchWorkflows = async () => {
       try {
-        const res = await fetch("/api/workflows");
+        const res = await fetch("/api/workflows", { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           setWorkflows(data);
@@ -167,6 +168,14 @@ export default function Dashboard() {
           </button>
           <button className="p-2 text-gray-400 hover:text-white rounded-md hover:bg-[#1a1a1a]">
             <LayoutGrid className="w-5 h-5" />
+          </button>
+          <button
+            onClick={async () => { await signOut(); router.push('/sign-in'); }}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-400 hover:text-red-400 hover:bg-[#1a1a1a] rounded-md transition-colors border border-[#2a2a2a] hover:border-red-900/30"
+            title="Sign out"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign out
           </button>
         </div>
       </div>

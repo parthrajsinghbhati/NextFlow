@@ -33,6 +33,9 @@ export type WorkflowHistoryEntry = {
   createdAt: Date;
   updatedAt: Date;
   executions: NodeExecutionType[];
+  // Optional snapshot for restore
+  snapshotNodes?: AppNode[];
+  snapshotEdges?: Edge[];
 };
 
 type Snapshot = {
@@ -90,6 +93,10 @@ interface WorkflowState {
   undoStack: Snapshot[];
   redoStack: Snapshot[];
 
+  // History Preview
+  previewRunId: string | null;
+  originalSnapshot: Snapshot | null;
+
   // React Flow native handlers
   onNodesChange: OnNodesChange<AppNode>;
   onEdgesChange: OnEdgesChange;
@@ -110,6 +117,8 @@ interface WorkflowState {
   setNodeExecutionState: (nodeId: string, state: 'idle' | 'running' | 'success' | 'error', error?: string, output?: any) => void;
   addHistoryEntry: (run: WorkflowHistoryEntry) => void;
   setNodesAndEdges: (nodes: AppNode[], edges: Edge[]) => void;
+  setPreviewRun: (run: WorkflowHistoryEntry | any | null) => void;
+  applyPreview: () => void;
 }
 
 // Cycle detection utility
@@ -131,6 +140,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   selectedNodes: [],
   undoStack: [],
   redoStack: [],
+  previewRunId: null,
+  originalSnapshot: null,
 
   onNodesChange: (changes) => {
     set({
@@ -259,6 +270,69 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set({ workflowId: id });
   },
 
+  setPreviewRun: (run) => {
+    const { nodes, edges, previewRunId, originalSnapshot } = get();
+    
+    if (run === null) {
+      if (originalSnapshot) {
+        set({ nodes: originalSnapshot.nodes, edges: originalSnapshot.edges, previewRunId: null, originalSnapshot: null });
+      }
+      return;
+    }
+
+    if (run.id === previewRunId) return;
+
+    const newOriginalSnapshot = originalSnapshot || { nodes, edges };
+
+    let previewNodes = newOriginalSnapshot.nodes;
+    let previewEdges = newOriginalSnapshot.edges;
+
+    if (run.snapshotNodes && run.snapshotEdges) {
+      previewNodes = run.snapshotNodes.map((node: any) => {
+        const exec = run.executions.find((e: any) => e.nodeId === node.id);
+        if (exec) {
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              executionState: exec.status === 'completed' ? 'success' : exec.status === 'failed' ? 'error' : 'idle',
+              output: exec.outputData?.output ?? node.data.output,
+              error: exec.error,
+            }
+          };
+        }
+        return node;
+      });
+      previewEdges = run.snapshotEdges;
+    } else if (run.executions && run.executions.length > 0) {
+      // Fallback for older runs without snapshots
+      // Try to reconstruct status overlay on current nodes, or create nodes from executions
+      previewNodes = run.executions.map((exec: any, idx: number) => {
+        const existing = newOriginalSnapshot.nodes.find(n => n.id === exec.nodeId);
+        return {
+          id: exec.nodeId,
+          type: exec.nodeType,
+          position: existing?.position || { x: 100 + (idx % 3) * 300, y: 100 + Math.floor(idx / 3) * 200 },
+          data: {
+            ...(existing?.data || exec.inputData || {}),
+            executionState: exec.status === 'completed' ? 'success' : exec.status === 'failed' ? 'error' : 'idle',
+            output: exec.outputData?.output,
+            error: exec.error,
+          }
+        };
+      });
+    }
+
+    set({ nodes: previewNodes, edges: previewEdges, previewRunId: run.id, originalSnapshot: newOriginalSnapshot });
+  },
+
+  applyPreview: () => {
+    const { previewRunId } = get();
+    if (!previewRunId) return;
+    get().saveSnapshot();
+    set({ previewRunId: null, originalSnapshot: null });
+  },
+
   runWorkflow: async (scope, nodeId) => {
     const { nodes, edges, workflowId, setNodeExecutionState } = get();
 
@@ -276,35 +350,15 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     if (targetNodeIds.length === 0) return;
 
-    // ── Find all ancestor nodes (upstream in the DAG) for pulsation ────────
-    const getAncestors = (ids: string[]): Set<string> => {
-      const visited = new Set<string>();
-      const queue   = [...ids];
-      while (queue.length > 0) {
-        const cur = queue.shift()!;
-        edges.filter(e => e.target === cur).forEach(e => {
-          if (!visited.has(e.source)) {
-            visited.add(e.source);
-            queue.push(e.source);
-          }
-        });
-      }
-      return visited;
-    };
-
-    // For non-full runs, pulse ancestors too so the whole chain animates
-    const ancestorIds = scope !== 'full' ? getAncestors(targetNodeIds) : new Set<string>();
-    const pulsingIds  = new Set([...targetNodeIds, ...ancestorIds]);
-
-    // Mark every node in the execution chain as running; clear accumulated images on LLM nodes
+    // Mark ONLY the directly targeted nodes as running (not all ancestors)
+    // Ancestors will be marked running only when they actually begin executing
     set({
       nodes: get().nodes.map(n => {
-        if (!pulsingIds.has(n.id)) return n;
+        if (!targetNodeIds.includes(n.id)) return n;
         const clearImages = n.type === 'llm' ? { images: undefined } : {};
-        return { ...n, data: { ...n.data, ...clearImages, executionState: 'running', error: undefined, output: targetNodeIds.includes(n.id) ? undefined : n.data.output } };
+        return { ...n, data: { ...n.data, ...clearImages, executionState: 'running', error: undefined, output: undefined } };
       }),
     });
-
 
     try {
       // Build a clean copy: clear accumulated images from LLM nodes but preserve all other data (including text)
