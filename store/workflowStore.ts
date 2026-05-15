@@ -77,6 +77,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   redoStack: [],
   previewRunId: null,
   originalSnapshot: null,
+  lastRunCompletedAt: null as number | null,
 
   onNodesChange: (changes) => {
     set({
@@ -277,7 +278,6 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     } else if (scope === 'selected') {
       targetNodeIds = get().selectedNodes;
     } else {
-
       const connectedNodeIds = new Set<string>();
       edges.forEach((e: any) => { connectedNodeIds.add(e.source); connectedNodeIds.add(e.target); });
       targetNodeIds = nodes.filter(n => connectedNodeIds.has(n.id)).map(n => n.id);
@@ -285,32 +285,24 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     if (targetNodeIds.length === 0) return;
 
-
-
+    // Mark ALL target nodes as 'pending' (dim glow) so the whole pipeline lights up
     set({
       nodes: get().nodes.map(n => {
         if (!targetNodeIds.includes(n.id)) return n;
         const clearImages = n.type === 'llm' ? { images: undefined } : {};
-        return { ...n, data: { ...n.data, ...clearImages, executionState: 'running', error: undefined, output: undefined } };
+        return { ...n, data: { ...n.data, ...clearImages, executionState: 'pending', error: undefined, output: undefined } };
       }),
     });
 
+    const cleanedNodes = nodes.map((n: any) =>
+      n.type === 'llm' ? { ...n, data: { ...n.data, images: undefined } } : n
+    );
+
     try {
-
-      const cleanedNodes = nodes.map((n: any) =>
-        n.type === 'llm' ? { ...n, data: { ...n.data, images: undefined } } : n
-      );
-
       const res = await fetch('/api/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workflowId,
-          scope,
-          nodeIds: targetNodeIds,
-          nodes: cleanedNodes,
-          edges,
-        }),
+        body: JSON.stringify({ workflowId, scope, nodeIds: targetNodeIds, nodes: cleanedNodes, edges }),
       });
 
       if (!res.ok) {
@@ -318,20 +310,82 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         throw new Error(errText || 'Run failed');
       }
 
-      const data = await res.json();
+      if (!res.body) throw new Error('No response body');
 
-      if (data.finalNodes) {
-        set({
-          nodes: get().nodes.map(n => {
-            const finalNode = data.finalNodes.find((fn: any) => fn.id === n.id);
-            if (finalNode) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
 
-              const { images: _images, ...cleanData } = finalNode.data ?? {};
-              return { ...n, data: { ...n.data, ...cleanData } };
-            }
-            return n;
-          }),
-        });
+      const parseEvent = (chunk: string) => {
+        const lines = chunk.split('\n');
+        let eventName = '';
+        let dataStr = '';
+        for (const line of lines) {
+          if (line.startsWith('event: ')) eventName = line.slice(7).trim();
+          if (line.startsWith('data: '))  dataStr   = line.slice(6).trim();
+        }
+        if (!eventName || !dataStr) return;
+
+        let parsed: any;
+        try { parsed = JSON.parse(dataStr); } catch { return; }
+
+        if (eventName === 'node_start') {
+          // Mark this specific node as running (others stay idle)
+          set({
+            nodes: get().nodes.map(n =>
+              n.id === parsed.nodeId
+                ? { ...n, data: { ...n.data, executionState: 'running', error: undefined } }
+                : n
+            ),
+          });
+        } else if (eventName === 'node_done') {
+          const { nodeId: nid, output, error, status } = parsed;
+          const execState = status === 'error' ? 'error' : 'success';
+          set({
+            nodes: get().nodes.map(n => {
+              if (n.id !== nid) return n;
+              const newData: any = { ...n.data, executionState: execState };
+              if (error)  newData.error  = error;
+              if (output !== undefined && output !== null) {
+                // Restore full base64 from store if server sent placeholder
+                newData.output = output === '[base64 image]' ? n.data.output : output;
+              }
+              // Remove images from LLM nodes after run
+              if (n.type === 'llm') delete newData.images;
+              return { ...n, data: newData };
+            }),
+          });
+        } else if (eventName === 'complete') {
+          // Apply final node state for any that weren't streamed (e.g. passthrough)
+          if (parsed.finalNodes) {
+            set({
+              nodes: get().nodes.map(n => {
+                const fn = parsed.finalNodes.find((f: any) => f.id === n.id);
+                if (!fn) return n;
+                const { images: _img, ...cleanData } = fn.data ?? {};
+                return { ...n, data: { ...n.data, ...cleanData } };
+              }),
+              lastRunCompletedAt: Date.now(),
+            });
+          } else {
+            set({ lastRunCompletedAt: Date.now() });
+          }
+        } else if (eventName === 'error') {
+          targetNodeIds.forEach(id =>
+            setNodeExecutionState(id, 'error', parsed.message || 'Workflow failed')
+          );
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() ?? '';
+        for (const event of events) {
+          if (event.trim()) parseEvent(event);
+        }
       }
 
     } catch (err: any) {

@@ -47,23 +47,112 @@ export function TopControlsPanel({ workflowName, nodes, edges, undo, redo, setNo
     }
   };
 
+  const btnStyle: React.CSSProperties = {
+    background: 'none',
+    border: 'none',
+    padding: '6px',
+    cursor: 'pointer',
+    borderRadius: '7px',
+    color: 'rgba(255,255,255,0.45)',
+    display: 'flex',
+    alignItems: 'center',
+    transition: 'color 0.15s ease, background 0.15s ease',
+  };
+
+  const divStyle: React.CSSProperties = {
+    width: '1px',
+    height: '18px',
+    background: 'rgba(255,255,255,0.08)',
+    alignSelf: 'center',
+  };
+
   return (
-    <Panel position="top-center" className="bg-[#1a1a1a] border border-[#2a2a2a] p-2 rounded-lg flex gap-2 shadow-lg z-10">
-      <button onClick={undo} className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded transition-colors" title="Undo">
-        <Undo className="w-4 h-4" />
-      </button>
-      <button onClick={redo} className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded transition-colors" title="Redo">
-        <Redo className="w-4 h-4" />
-      </button>
-      <div className="w-px h-6 bg-[#333] self-center mx-1" />
-      <button onClick={() => fitView({ padding: 0.1, duration: 400 })} className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded transition-colors" title="Fit View">
+    <Panel
+      position="top-center"
+      className="flex gap-1 items-center"
+      style={{
+        background: 'rgba(15, 15, 15, 0.85)',
+        backdropFilter: 'blur(20px)',
+        WebkitBackdropFilter: 'blur(20px)',
+        border: '1px solid rgba(255, 255, 255, 0.08)',
+        borderRadius: '12px',
+        padding: '5px 8px',
+        boxShadow: '0 4px 24px rgba(0, 0, 0, 0.5)',
+        gap: '2px',
+        display: 'flex',
+        alignItems: 'center',
+      }}
+    >
+      {[
+        { onClick: undo,  Icon: Undo,     title: 'Undo (Ctrl+Z)' },
+        { onClick: redo,  Icon: Redo,     title: 'Redo (Ctrl+Y)' },
+      ].map(({ onClick, Icon, title }, i) => (
+        <button
+          key={i}
+          onClick={onClick}
+          title={title}
+          style={btnStyle}
+          onMouseEnter={e => {
+            (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.08)';
+            (e.currentTarget as HTMLButtonElement).style.color = '#ffffff';
+          }}
+          onMouseLeave={e => {
+            (e.currentTarget as HTMLButtonElement).style.background = 'none';
+            (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.45)';
+          }}
+        >
+          <Icon className="w-4 h-4" />
+        </button>
+      ))}
+
+      <div style={divStyle} />
+
+      <button
+        onClick={() => fitView({ padding: 0.1, duration: 400 })}
+        title="Fit View"
+        style={btnStyle}
+        onMouseEnter={e => {
+          (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.08)';
+          (e.currentTarget as HTMLButtonElement).style.color = '#ffffff';
+        }}
+        onMouseLeave={e => {
+          (e.currentTarget as HTMLButtonElement).style.background = 'none';
+          (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.45)';
+        }}
+      >
         <Maximize className="w-4 h-4" />
       </button>
-      <div className="w-px h-6 bg-[#333] self-center mx-1" />
-      <button onClick={exportJson} className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded transition-colors" title="Export JSON">
+
+      <div style={divStyle} />
+
+      <button
+        onClick={exportJson}
+        title="Export JSON"
+        style={btnStyle}
+        onMouseEnter={e => {
+          (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.08)';
+          (e.currentTarget as HTMLButtonElement).style.color = '#ffffff';
+        }}
+        onMouseLeave={e => {
+          (e.currentTarget as HTMLButtonElement).style.background = 'none';
+          (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.45)';
+        }}
+      >
         <Download className="w-4 h-4" />
       </button>
-      <label className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded transition-colors cursor-pointer" title="Import JSON">
+
+      <label
+        title="Import JSON"
+        style={{ ...btnStyle, cursor: 'pointer' }}
+        onMouseEnter={e => {
+          (e.currentTarget as HTMLLabelElement).style.background = 'rgba(255,255,255,0.08)';
+          (e.currentTarget as HTMLLabelElement).style.color = '#ffffff';
+        }}
+        onMouseLeave={e => {
+          (e.currentTarget as HTMLLabelElement).style.background = 'none';
+          (e.currentTarget as HTMLLabelElement).style.color = 'rgba(255,255,255,0.45)';
+        }}
+      >
         <Upload className="w-4 h-4" />
         <input type="file" accept=".json" className="hidden" onChange={importJson} />
       </label>

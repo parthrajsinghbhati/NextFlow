@@ -6,7 +6,6 @@ import {
   MiniMap, 
   Background, 
   BackgroundVariant,
-  Panel,
   useReactFlow,
   SelectionMode,
   Connection,
@@ -40,11 +39,11 @@ const edgeTypes = {
   straight: PulsatingEdge,
 };
 
-
 const defaultEdgeOptions = {
   style: {
-    stroke: '#ca8a04',
-    strokeWidth: 1.5,
+    stroke: '#f59e0b',
+    strokeWidth: 1.8,
+    filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))',
   },
   type: 'default',
 };
@@ -59,37 +58,22 @@ interface WorkflowCanvasProps {
 
 function CanvasContent({ workflowName = "Workflow", isRunning = false }: WorkflowCanvasProps) {
   const { 
-    nodes, 
-    edges, 
-    onNodesChange, 
-    onEdgesChange, 
+    nodes, edges, onNodesChange, onEdgesChange,
     onConnect: storeOnConnect,
-    addNode,
-    removeNode,
-    setSelectedNodes,
-    undo,
-    redo,
-    setNodesAndEdges,
-    previewRunId,
-    setPreviewRun,
-    applyPreview
+    addNode, removeNode, setSelectedNodes,
+    undo, redo, setNodesAndEdges,
+    previewRunId, setPreviewRun, applyPreview
   } = useWorkflowStore();
 
-
-  
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition } = useReactFlow();
 
   const onConnect = useCallback((params: Connection) => {
     const sourceNode = nodes.find(n => n.id === params.source);
     if (!sourceNode) return;
-    
     const sourceType = sourceNode.type;
     const targetHandle = params.targetHandle;
-
     let isValid = false;
-
-
     if (sourceType === 'uploadVideo') {
       isValid = targetHandle === 'video_url';
     } else if (['uploadImage', 'cropImage', 'extractFrame'].includes(sourceType || '')) {
@@ -97,12 +81,7 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
     } else if (['text', 'llm'].includes(sourceType || '')) {
       isValid = ['system_prompt', 'user_message', 'timestamp', 'x_percent', 'y_percent', 'width_percent', 'height_percent', 'prompt'].includes(targetHandle || '');
     }
-
-    if (!isValid) {
-      toast.error("Incompatible connection");
-      return;
-    }
-
+    if (!isValid) { toast.error("Incompatible connection"); return; }
     storeOnConnect(params);
   }, [nodes, storeOnConnect]);
 
@@ -111,43 +90,28 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
     event.dataTransfer.dropEffect = 'move';
   }, []);
 
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
+  const onDrop = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    const type = event.dataTransfer.getData('application/reactflow');
+    if (!type) return;
+    const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    addNode(type, position);
+  }, [screenToFlowPosition, addNode]);
 
-      const type = event.dataTransfer.getData('application/reactflow');
-      if (typeof type === 'undefined' || !type) {
-        return;
-      }
+  const onNodesDelete = useCallback((deleted: any[]) => {
+    deleted.forEach((node) => removeNode(node.id));
+  }, [removeNode]);
 
-      const position = screenToFlowPosition({
-        x: event.clientX,
-        y: event.clientY,
-      });
-
-      addNode(type, position);
-    },
-    [screenToFlowPosition, addNode],
-  );
-
-  const onNodesDelete = useCallback(
-    (deleted: any[]) => {
-      deleted.forEach((node) => removeNode(node.id));
-    },
-    [removeNode]
-  );
-
-  const handleSelectionChange = useCallback(
-    (params: any) => {
-      setSelectedNodes(params.nodes.map((n: any) => n.id));
-    },
-    [setSelectedNodes]
-  );
-
-
+  const handleSelectionChange = useCallback((params: any) => {
+    setSelectedNodes(params.nodes.map((n: any) => n.id));
+  }, [setSelectedNodes]);
 
   return (
-    <div className="flex-1 h-full w-full bg-[#0a0a0a]" ref={reactFlowWrapper}>
+    <div
+      className="flex-1 h-full w-full relative"
+      ref={reactFlowWrapper}
+      style={{ background: 'var(--nf-bg)' }}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -168,12 +132,22 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
         fitView={false}
         minZoom={0.1}
         maxZoom={2}
+        style={{ background: 'transparent' }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={12} size={1} color="#333" />
-        <MiniMap 
-          nodeColor="#1a1a1a" 
-          maskColor="#0a0a0a" 
-          className="bg-[#111111] border border-[#2a2a2a] rounded-lg"
+        <Background
+          variant={BackgroundVariant.Dots}
+          gap={20}
+          size={1}
+          color="rgba(255,255,255,0.07)"
+        />
+        <MiniMap
+          nodeColor="rgba(255, 255, 255, 0.15)"
+          maskColor="rgba(0, 0, 0, 0.7)"
+          style={{
+            background: 'rgba(18, 18, 18, 0.85)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            borderRadius: '10px',
+          }}
         />
         <TopControlsPanel
           workflowName={workflowName}

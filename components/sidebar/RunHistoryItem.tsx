@@ -1,5 +1,5 @@
 import { formatDistanceToNow } from "date-fns";
-import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, Clock, Timer } from "lucide-react";
+import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, Clock, Timer, Eye, EyeOff } from "lucide-react";
 import { NodeExecutionItem } from "./NodeExecutionItem";
 
 const NODE_TYPE_LABELS: Record<string, string> = {
@@ -12,21 +12,21 @@ const NODE_TYPE_LABELS: Record<string, string> = {
   imageGen:     'Image Gen',
 };
 
-const getStatusIcon = (status: string, size = 'w-4 h-4') => {
+const getStatusIcon = (status: string) => {
   switch (status) {
-    case 'completed': return <CheckCircle2 className={`${size} text-green-500`} />;
-    case 'failed':    return <XCircle      className={`${size} text-red-500`}   />;
-    case 'running':   return <Loader2      className={`${size} text-yellow-400 animate-spin`} />;
-    default:          return <Clock        className={`${size} text-gray-500`}  />;
+    case 'completed': return <CheckCircle2 className="w-3.5 h-3.5" style={{ color: '#10b981' }} />;
+    case 'failed':    return <XCircle      className="w-3.5 h-3.5" style={{ color: '#ef4444' }} />;
+    case 'running':   return <Loader2     className="w-3.5 h-3.5 animate-spin" style={{ color: '#f59e0b' }} />;
+    default:          return <Clock       className="w-3.5 h-3.5" style={{ color: '#6b7280' }} />;
   }
 };
 
-const getStatusColor = (status: string) => {
+const getStatusStyle = (status: string) => {
   switch (status) {
-    case 'completed': return 'border-l-[3px] border-l-green-500 bg-[#161616] border-y border-r border-[#262626]';
-    case 'failed':    return 'border-l-[3px] border-l-red-500 bg-[#161616] border-y border-r border-[#262626]';
-    case 'running':   return 'border-l-[3px] border-l-yellow-500 bg-[#161616] border-y border-r border-[#262626]';
-    default:          return 'border-l-[3px] border-l-gray-500 bg-[#161616] border-y border-r border-[#262626]';
+    case 'completed': return { borderLeftColor: '#10b981', statusClass: 'status-completed' };
+    case 'failed':    return { borderLeftColor: '#ef4444', statusClass: 'status-failed' };
+    case 'running':   return { borderLeftColor: '#f59e0b', statusClass: 'status-running' };
+    default:          return { borderLeftColor: '#4a4455', statusClass: 'status-default' };
   }
 };
 
@@ -55,59 +55,116 @@ interface RunHistoryItemProps {
 }
 
 export function RunHistoryItem({ run, idx, totalRuns, isExpanded, toggleRun, previewRunId, setPreviewRun }: RunHistoryItemProps) {
-  const executions = run.executions || [];
-  const duration   = calcDuration(executions, run.status);
-  const passed     = passedNodes(run);
-  const failed     = failedNodes(run);
-  const total      = totalNodes(run);
+  const executions  = run.executions || [];
+  const duration    = calcDuration(executions, run.status);
+  const passed      = passedNodes(run);
+  const failed      = failedNodes(run);
+  const total       = totalNodes(run);
+  const { borderLeftColor, statusClass } = getStatusStyle(run.status);
+  const isPreviewing = previewRunId === run.id;
 
   return (
     <div
-      className={`shrink-0 rounded-lg overflow-hidden transition-all shadow-sm ${getStatusColor(run.status)} ${previewRunId === run.id ? 'ring-1 ring-amber-500/50 bg-[#1c1a17]' : ''}`}
+      className={`shrink-0 rounded-xl overflow-hidden transition-all ${statusClass}`}
+      style={{
+        background: isPreviewing ? 'rgba(245, 158, 11, 0.06)' : 'rgba(27, 27, 35, 0.8)',
+        border: isPreviewing
+          ? '1px solid rgba(245, 158, 11, 0.3)'
+          : '1px solid rgba(255, 255, 255, 0.06)',
+        borderLeft: `3px solid ${borderLeftColor}`,
+        boxShadow: isPreviewing ? '0 0 16px rgba(245, 158, 11, 0.1)' : 'none',
+      }}
     >
+      {/* Header row */}
       <div
-        className="px-3 py-3 flex items-start gap-3 cursor-pointer hover:bg-white/[0.03] transition-colors"
+        className="px-3 py-2.5 flex items-start gap-2.5 cursor-pointer transition-colors"
+        style={{ background: 'transparent' }}
         onClick={() => toggleRun(run)}
+        onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.background = 'rgba(255,255,255,0.03)'; }}
+        onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.background = 'transparent'; }}
       >
-        <div className="flex items-center gap-2 flex-shrink-0 mt-0.5">
-          {isExpanded ? <ChevronDown className="w-3.5 h-3.5 text-gray-500" /> : <ChevronRight className="w-3.5 h-3.5 text-gray-500" />}
-          {getStatusIcon(run.status, 'w-4 h-4')}
+        {/* Expand/status */}
+        <div className="flex items-center gap-1.5 flex-shrink-0 mt-0.5">
+          {isExpanded
+            ? <ChevronDown className="w-3 h-3" style={{ color: 'rgba(255,255,255,0.3)' }} />
+            : <ChevronRight className="w-3 h-3" style={{ color: 'rgba(255,255,255,0.3)' }} />
+          }
+          {getStatusIcon(run.status)}
         </div>
 
+        {/* Info */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium text-gray-200">Run #{totalRuns - idx}</span>
+            <span className="text-sm font-semibold" style={{ color: '#e4e1ed' }}>
+              Run #{totalRuns - idx}
+            </span>
             <div className="flex items-center gap-1.5 flex-shrink-0">
               {duration && (
-                <span className="flex items-center gap-1 text-[11px] text-gray-400 font-mono">
-                  <Timer className="w-3 h-3" />{duration}s
+                <span
+                  className="flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded"
+                  style={{
+                    background: 'rgba(255,255,255,0.05)',
+                    color: 'rgba(255,255,255,0.5)',
+                  }}
+                >
+                  <Timer className="w-2.5 h-2.5" />{duration}s
                 </span>
               )}
               <button
-                onClick={(e) => { e.stopPropagation(); setPreviewRun(previewRunId === run.id ? null : run); }}
-                className={`ml-2 px-2 py-0.5 text-[10px] font-medium rounded border transition-colors ${previewRunId === run.id ? 'bg-amber-500/20 text-amber-500 border-amber-500/50' : 'bg-[#1a1a1a] text-gray-400 border-[#333] hover:text-white hover:bg-[#2a2a2a]'}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewRun(isPreviewing ? null : run);
+                }}
+                className="flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded-md transition-all"
+                style={isPreviewing
+                  ? { background: 'rgba(245,158,11,0.15)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.3)' }
+                  : { background: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.4)', border: '1px solid rgba(255,255,255,0.08)' }
+                }
+                onMouseEnter={e => {
+                  if (!isPreviewing) {
+                    (e.currentTarget as HTMLButtonElement).style.color = '#e4e1ed';
+                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.08)';
+                  }
+                }}
+                onMouseLeave={e => {
+                  if (!isPreviewing) {
+                    (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.4)';
+                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.05)';
+                  }
+                }}
               >
-                {previewRunId === run.id ? 'Hide Preview' : 'Preview Canvas'}
+                {isPreviewing ? <EyeOff className="w-2.5 h-2.5" /> : <Eye className="w-2.5 h-2.5" />}
+                {isPreviewing ? 'Hide' : 'Preview'}
               </button>
             </div>
           </div>
 
           <div className="flex items-center justify-between mt-1.5">
-            <span className="text-[11px] text-gray-500">
+            <span className="text-[11px]" style={{ color: 'rgba(255,255,255,0.3)' }}>
               {formatDistanceToNow(new Date(run.createdAt), { addSuffix: true })}
             </span>
             {total > 0 && (
-              <span className="flex items-center gap-1.5 text-[11px] font-medium">
-                <span className="text-green-500 bg-green-500/10 px-1.5 py-0.5 rounded flex items-center gap-1"><CheckCircle2 className="w-3 h-3"/> {passed}</span>
-                {failed > 0 && <span className="text-red-500 bg-red-500/10 px-1.5 py-0.5 rounded flex items-center gap-1"><XCircle className="w-3 h-3"/> {failed}</span>}
+              <span className="flex items-center gap-1.5 text-[10px] font-medium">
+                <span className="nf-badge nf-badge-success">
+                  <CheckCircle2 className="w-2.5 h-2.5" /> {passed}
+                </span>
+                {failed > 0 && (
+                  <span className="nf-badge nf-badge-error">
+                    <XCircle className="w-2.5 h-2.5" /> {failed}
+                  </span>
+                )}
               </span>
             )}
           </div>
         </div>
       </div>
 
+      {/* Expanded execution list */}
       {isExpanded && executions.length > 0 && (
-        <div className="border-t border-[#2a2a2a] bg-[#111111]">
+        <div
+          className="animate-fade-in-up"
+          style={{ borderTop: '1px solid rgba(255,255,255,0.05)', background: 'rgba(13,13,22,0.5)' }}
+        >
           {executions.map((exec: any, eIdx: number) => {
             const label  = NODE_TYPE_LABELS[exec.nodeType] ?? exec.nodeType;
             const isLast = eIdx === executions.length - 1;
@@ -117,7 +174,10 @@ export function RunHistoryItem({ run, idx, totalRuns, isExpanded, toggleRun, pre
       )}
 
       {isExpanded && executions.length === 0 && (
-        <div className="px-4 py-3 text-[11px] text-gray-600 italic border-t border-[#2a2a2a]/60 bg-[#0d0d0d]/60">
+        <div
+          className="px-4 py-3 text-[11px] italic"
+          style={{ borderTop: '1px solid rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.25)' }}
+        >
           No node executions recorded
         </div>
       )}

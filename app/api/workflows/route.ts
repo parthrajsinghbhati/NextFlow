@@ -7,30 +7,18 @@ const prisma = new PrismaClient();
 
 const workflowSchema = z.object({
   name: z.string().min(1),
+  nodes: z.array(z.any()).optional(),
+  edges: z.array(z.any()).optional(),
 });
 
 export async function GET() {
   const { userId } = await auth();
-  
-  if (!userId) {
-    return new NextResponse("Unauthorized", { status: 401 });
-  }
+  if (!userId) return new NextResponse("Unauthorized", { status: 401 });
 
   const workflows = await prisma.workflow.findMany({
-    where: {
-      user: {
-        clerkId: userId
-      }
-    },
-    select: {
-      id: true,
-      name: true,
-      updatedAt: true,
-      thumbnail: true,
-    },
-    orderBy: {
-      updatedAt: 'desc'
-    }
+    where: { user: { clerkId: userId } },
+    select: { id: true, name: true, updatedAt: true, thumbnail: true },
+    orderBy: { updatedAt: 'desc' },
   });
 
   return NextResponse.json(workflows);
@@ -38,23 +26,16 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const { userId } = await auth();
-  
-  if (!userId) {
-    return new NextResponse("Unauthorized", { status: 401 });
-  }
+  if (!userId) return new NextResponse("Unauthorized", { status: 401 });
 
   try {
     const body = await req.json();
-    const { name } = workflowSchema.parse(body);
+    const { name, nodes, edges } = workflowSchema.parse(body);
 
-    // Ensure user exists
     let user = await prisma.user.findUnique({ where: { clerkId: userId } });
     if (!user) {
       user = await prisma.user.create({
-        data: {
-          clerkId: userId,
-          email: `${userId}@example.com`,
-        }
+        data: { clerkId: userId, email: `${userId}@example.com` },
       });
     }
 
@@ -62,9 +43,9 @@ export async function POST(req: Request) {
       data: {
         name,
         userId: user.id,
-        nodes: [],
-        edges: [],
-      }
+        nodes: nodes ?? [],
+        edges: edges ?? [],
+      },
     });
 
     return NextResponse.json({ id: workflow.id });

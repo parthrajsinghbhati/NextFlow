@@ -18,23 +18,20 @@ export function LLMNode({ id, data }: NodeProps) {
   const { updateNodeData, removeNode, runWorkflow } = useWorkflowStore();
   const outputRef = useRef<HTMLDivElement>(null);
 
-  const model         = (data.model as string) || 'llama-3.1-8b-instant';
-  const isImageGen    = model === IMAGE_GEN_MODEL;
+  const model          = (data.model as string) || 'llama-3.1-8b-instant';
+  const isImageGen     = model === IMAGE_GEN_MODEL;
   const executionState = data.executionState as string;
-  const isUpstreamOfRunning = useWorkflowStore(s => 
-    s.edges.some(e => e.source === id && s.nodes.find(n => n.id === e.target)?.data?.executionState === 'running')
-  );
-  const isRunning = executionState === 'running' || isUpstreamOfRunning;
-  const isSuccess     = executionState === 'success';
-  const isError       = executionState === 'error';
-  const error         = data.error  as string;
-  const output        = data.output as string;
+  const isPending = executionState === 'pending';
+  const isRunning  = executionState === 'running';
+  const isSuccess  = executionState === 'success';
+  const isError    = executionState === 'error';
+  const error      = data.error  as string;
+  const output     = data.output as string;
   const isImageOutput = typeof output === 'string' && output.startsWith('data:image/');
 
   const imgW = (data.img_width  as number) || 512;
   const imgH = (data.img_height as number) || 512;
   const currentSize = `${imgW} × ${imgH}`;
-
 
   useEffect(() => {
     const el = outputRef.current;
@@ -52,46 +49,73 @@ export function LLMNode({ id, data }: NodeProps) {
     a.click();
   };
 
+  // Determine glow class
+  const glowClass = isRunning ? 'node-running' : isSuccess ? 'node-success' : isError ? 'node-error' : isPending ? 'node-pending' : '';
+
+  const borderColor =
+    isError   ? 'rgba(239, 68, 68, 0.5)' :
+    isSuccess ? 'rgba(16, 185, 129, 0.5)' :
+    isRunning ? 'rgba(245, 158, 11, 0.7)' :
+    isPending ? 'rgba(245, 158, 11, 0.3)' :
+                'rgba(255, 255, 255, 0.1)';
+
+  const iconColor = isImageGen ? '#f59e0b' : '#ffffff';
+
   return (
     <div
-      className={isRunning ? 'node-running' : ''}
+      className={`nf-node-card ${glowClass}`}
       style={{
-        background: '#1a1a1a',
-        border: isError   ? '1px solid #7f1d1d'
-              : isSuccess ? '1px solid #166534'
-              : '1px solid #2a2a2a',
-        borderRadius: '12px',
-        minWidth: '260px',
-        padding: '12px',
-        color: 'white',
-        fontFamily: 'inherit',
+        minWidth: '270px',
+        padding: '14px',
+        border: `1px solid ${borderColor}`,
         position: 'relative',
       }}
     >
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div
+            style={{
+              width: '26px', height: '26px', borderRadius: '8px',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: isImageGen ? 'rgba(245,158,11,0.12)' : 'rgba(255,255,255,0.08)',
+              border: `1px solid ${isImageGen ? 'rgba(245,158,11,0.2)' : 'rgba(255,255,255,0.12)'}`,
+            }}
+          >
+            {isImageGen
+              ? <Sparkles style={{ width: 13, height: 13, color: '#f59e0b' }} />
+              : <Brain    style={{ width: 13, height: 13, color: '#ffffff' }} />
+            }
+          </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          {isImageGen
-            ? <Sparkles style={{ width: 14, height: 14, color: '#ca8a04' }} />
-            : <Brain    style={{ width: 14, height: 14, color: '#ca8a04' }} />}
-          {isImageGen ? 'Image Gen' : 'LLM'}
-          {isSuccess && <CheckCircle style={{ width: 12, height: 12, color: '#22c55e' }} />}
+          <span className="nf-node-label" style={{ color: iconColor }}>
+            {isImageGen ? 'Image Gen' : 'LLM'}
+          </span>
+
+          {isSuccess && <CheckCircle style={{ width: 12, height: 12, color: '#10b981' }} />}
           {isError   && <AlertCircle style={{ width: 12, height: 12, color: '#ef4444' }} />}
         </div>
-        <button onClick={() => removeNode(id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', padding: 2 }}>
-          <X style={{ width: 12, height: 12 }} />
+
+        <button
+          onClick={() => removeNode(id)}
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer',
+            color: 'rgba(255,255,255,0.3)', padding: '3px', borderRadius: '5px',
+            display: 'flex', alignItems: 'center', transition: 'color 0.15s ease',
+          }}
+          onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = '#f87171'; }}
+          onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.3)'; }}
+        >
+          <X style={{ width: 13, height: 13 }} />
         </button>
       </div>
 
-
+      {/* Model dropdown */}
       <select
         value={model}
         onChange={(e) => updateNodeData(id, { model: e.target.value, output: undefined, error: undefined })}
-        style={{
-          background: '#111111', border: '1px solid #2a2a2a', borderRadius: '6px',
-          color: 'white', fontSize: '12px', padding: '5px 8px',
-          width: '100%', outline: 'none', marginBottom: '8px',
-        }}
+        className="nf-select"
+        style={{ marginBottom: '8px' }}
       >
         <optgroup label="Fast (Text)">
           <option value="llama-3.1-8b-instant">Llama 3.1 8B — Fast</option>
@@ -110,97 +134,150 @@ export function LLMNode({ id, data }: NodeProps) {
         </optgroup>
       </select>
 
-
+      {/* Size picker (image gen only) */}
       {isImageGen && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
-          <span style={{ fontSize: '10px', color: '#6b7280', whiteSpace: 'nowrap' }}>Size</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+          <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.35)', whiteSpace: 'nowrap' }}>Size</span>
           <select
             value={currentSize}
             onChange={(e) => {
               const opt = SIZE_OPTIONS.find(o => o.label === e.target.value);
               if (opt) updateNodeData(id, { img_width: opt.w, img_height: opt.h });
             }}
-            style={{ flex: 1, background: '#111', border: '1px solid #2a2a2a', borderRadius: '5px', color: 'white', fontSize: '11px', padding: '3px 5px', outline: 'none' }}
+            className="nf-select"
+            style={{ flex: 1, fontSize: '11px', padding: '4px 8px' }}
           >
             {SIZE_OPTIONS.map(o => <option key={o.label} value={o.label}>{o.label}</option>)}
           </select>
         </div>
       )}
 
-
-      <div style={{ position: 'relative', height: isImageGen ? '48px' : '80px', marginTop: '4px' }}>
+      {/* Handles + Labels */}
+      <div style={{ position: 'relative', height: isImageGen ? '48px' : '88px', marginBottom: '4px' }}>
         {!isImageGen && (
           <>
-            <Handle type="target" position={Position.Left} id="system_prompt"
-              style={{ top: '20%', background: '#ca8a04', width: 12, height: 12, border: '2px solid #1a1a1a', left: -18 }} />
-            <span style={{ position: 'absolute', left: 4, top: 'calc(20% - 8px)', fontSize: 10, color: '#6b7280' }}>System</span>
+            <Handle
+              type="target" position={Position.Left} id="system_prompt"
+              className="nf-handle"
+              style={{ top: '18%', left: -6 }}
+            />
+            <span style={{ position: 'absolute', left: 10, top: 'calc(18% - 9px)', fontSize: 10, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.05em' }}>
+              System
+            </span>
           </>
         )}
 
-        <Handle type="target" position={Position.Left} id="user_message"
-          style={{ top: isImageGen ? '35%' : '50%', background: '#ca8a04', width: 12, height: 12, border: '2px solid #1a1a1a', left: -18 }} />
-        <span style={{ position: 'absolute', left: 4, top: isImageGen ? 'calc(35% - 8px)' : 'calc(50% - 8px)', fontSize: 10, color: '#6b7280' }}>
+        <Handle
+          type="target" position={Position.Left} id="user_message"
+          className="nf-handle"
+          style={{ top: isImageGen ? '35%' : '50%', left: -6 }}
+        />
+        <span style={{ position: 'absolute', left: 10, top: isImageGen ? 'calc(35% - 9px)' : 'calc(50% - 9px)', fontSize: 10, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.05em' }}>
           {isImageGen ? 'Prompt' : 'Message'}
         </span>
 
         {!isImageGen && (
           <>
-            <Handle type="target" position={Position.Left} id="images"
-              style={{ top: '80%', background: '#ca8a04', width: 12, height: 12, border: '2px solid #1a1a1a', left: -18 }} />
-            <div style={{ position: 'absolute', left: 4, top: 'calc(80% - 8px)' }}>
-              <span style={{ fontSize: 10, color: '#6b7280' }}>Images</span>
-              <div style={{ fontSize: 9, color: '#4b5563', marginTop: 1 }}>Tip: Video → Extract Frame → here</div>
+            <Handle
+              type="target" position={Position.Left} id="images"
+              className="nf-handle"
+              style={{ top: '82%', left: -6 }}
+            />
+            <div style={{ position: 'absolute', left: 10, top: 'calc(82% - 9px)' }}>
+              <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.05em' }}>Images</span>
             </div>
           </>
         )}
       </div>
 
-
+      {/* Run button */}
       <button
         onClick={() => runWorkflow('single', id)}
         disabled={isRunning}
+        className={isRunning ? '' : 'nf-btn-primary'}
         style={{
-          background: isRunning ? '#333' : isImageGen ? 'linear-gradient(135deg,#7c3aed,#4f46e5)' : '#7c3aed',
-          color: isRunning ? '#888' : 'white',
-          borderRadius: '6px', padding: '7px 12px',
-          fontSize: '12px', fontWeight: 600,
           width: '100%',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+          padding: '8px 14px',
+          fontSize: '12px',
+          fontWeight: 600,
+          borderRadius: '8px',
+          border: 'none',
           cursor: isRunning ? 'not-allowed' : 'pointer',
-          border: 'none', transition: 'opacity 0.15s',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '7px',
+          ...(isRunning ? {
+            background: 'rgba(255,255,255,0.06)',
+            color: 'rgba(255,255,255,0.35)',
+          } : {}),
         }}
       >
         {isRunning
-          ? <><Loader2 style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }} />{isImageGen ? 'Generating…' : 'Running…'}</>
+          ? <><Loader2 style={{ width: 13, height: 13, animation: 'spin 1s linear infinite' }} />{isImageGen ? 'Generating…' : 'Running…'}</>
           : isImageGen
-            ? <><Sparkles style={{ width: 14, height: 14 }} /> Generate Image</>
-            : <><Play    style={{ width: 14, height: 14 }} /> Run</>
+            ? <><Sparkles style={{ width: 13, height: 13 }} /> Generate Image</>
+            : <><Play    style={{ width: 13, height: 13 }} /> Run</>
         }
       </button>
 
-
+      {/* Error */}
       {error && !isRunning && (
-        <div style={{ marginTop: '8px', padding: '8px', background: 'rgba(127,29,29,0.4)', border: '1px solid #7f1d1d', borderRadius: '6px', fontSize: '11px', color: '#f87171', wordBreak: 'break-word' }}>
+        <div
+          style={{
+            marginTop: '10px', padding: '9px 11px',
+            background: 'rgba(239, 68, 68, 0.08)',
+            border: '1px solid rgba(239, 68, 68, 0.25)',
+            borderRadius: '8px', fontSize: '11px',
+            color: '#f87171', wordBreak: 'break-word', lineHeight: 1.5,
+          }}
+        >
           {error}
         </div>
       )}
 
-
+      {/* Output */}
       {output && !isRunning && (
-        <div style={{ marginTop: '8px' }}>
+        <div style={{ marginTop: '10px' }}>
           {isImageOutput ? (
             <div style={{ position: 'relative' }}>
-              <div style={{ fontSize: '10px', color: '#22c55e', marginBottom: '4px' }}>✓ Image generated</div>
-              <img src={output} alt="Generated" style={{ width: '100%', borderRadius: '6px', border: '1px solid #333', display: 'block' }} />
-              <button onClick={handleDownload} title="Download"
-                style={{ position: 'absolute', top: 24, right: 6, background: 'rgba(0,0,0,0.7)', border: '1px solid #444', borderRadius: '5px', padding: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
-                <Download style={{ width: 12, height: 12, color: 'white' }} />
+              <div style={{ fontSize: '10px', color: '#34d399', marginBottom: '6px', fontWeight: 600 }}>
+                ✓ Image generated
+              </div>
+              <img
+                src={output}
+                alt="Generated"
+                style={{ width: '100%', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', display: 'block' }}
+              />
+              <button
+                onClick={handleDownload}
+                title="Download"
+                style={{
+                  position: 'absolute', top: 28, right: 8,
+                  background: 'rgba(0,0,0,0.75)',
+                  border: '1px solid rgba(255,255,255,0.15)',
+                  borderRadius: '7px', padding: '5px',
+                  cursor: 'pointer', display: 'flex', alignItems: 'center',
+                  transition: 'background 0.15s ease',
+                }}
+              >
+                <Download style={{ width: 13, height: 13, color: 'white' }} />
               </button>
             </div>
           ) : (
             <div
               ref={outputRef}
-              style={{ padding: '8px', background: '#111', border: '1px solid #333', borderRadius: '6px', fontSize: '12px', color: '#d1d5db', maxHeight: '240px', overflowY: 'auto', whiteSpace: 'pre-wrap', lineHeight: 1.6, cursor: 'text' }}
+              style={{
+                padding: '9px 11px',
+                background: 'rgba(255,255,255,0.03)',
+                border: '1px solid rgba(255,255,255,0.08)',
+                borderRadius: '8px', fontSize: '12px',
+                color: '#ccc3d8',
+                maxHeight: '240px', overflowY: 'auto',
+                whiteSpace: 'pre-wrap', lineHeight: 1.65,
+                cursor: 'text',
+                fontFamily: 'inherit',
+              }}
             >
               {output}
             </div>
@@ -208,8 +285,12 @@ export function LLMNode({ id, data }: NodeProps) {
         </div>
       )}
 
-      <Handle type="source" position={Position.Right} id="output"
-        style={{ background: '#ca8a04', width: 12, height: 12, border: '2px solid #1a1a1a', right: -6 }} />
+      {/* Output handle */}
+      <Handle
+        type="source" position={Position.Right} id="output"
+        className="nf-handle"
+        style={{ right: -6, top: '50%' }}
+      />
     </div>
   );
 }

@@ -41,6 +41,7 @@ export interface WorkflowState {
 
   previewRunId: string | null;
   originalSnapshot: Snapshot | null;
+  lastRunCompletedAt: number | null;
 
   onNodesChange: OnNodesChange<AppNode>;
   onEdgesChange: OnEdgesChange;
@@ -57,7 +58,7 @@ export interface WorkflowState {
   saveSnapshot: () => void;
   setWorkflowId: (id: string) => void;
   runWorkflow: (scope: 'full' | 'selected' | 'single', nodeId?: string) => Promise<void>;
-  setNodeExecutionState: (nodeId: string, state: 'idle' | 'running' | 'success' | 'error', error?: string, output?: any) => void;
+  setNodeExecutionState: (nodeId: string, state: 'idle' | 'pending' | 'running' | 'success' | 'error', error?: string, output?: any) => void;
   addHistoryEntry: (run: WorkflowHistoryEntry) => void;
   setNodesAndEdges: (nodes: AppNode[], edges: Edge[]) => void;
   setPreviewRun: (run: WorkflowHistoryEntry | any | null) => void;

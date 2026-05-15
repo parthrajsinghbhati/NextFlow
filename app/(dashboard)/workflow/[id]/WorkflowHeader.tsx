@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, Loader2, Save, Play, Trash2, LogOut } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Loader2, Save, Zap, Trash2, LogOut } from "lucide-react";
 
 interface WorkflowHeaderProps {
   workflowName: string;
@@ -29,82 +29,209 @@ export function WorkflowHeader({
   handleDelete,
   handleSignOut,
 }: WorkflowHeaderProps) {
+
+  const handleSaveAndRun = async () => {
+    await handleSave();
+    await handleRun();
+  };
+
   return (
-    <div className="flex items-center justify-between px-4 h-14 bg-[#111111] border-b border-[#2a2a2a]">
-      <div className="flex items-center gap-4">
-        <button 
+    <div
+      className="flex items-center justify-between px-4 h-14 flex-shrink-0"
+      style={{
+        background: 'rgba(14, 14, 22, 0.95)',
+        backdropFilter: 'blur(24px)',
+        WebkitBackdropFilter: 'blur(24px)',
+        borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+        zIndex: 20,
+      }}
+    >
+      {/* Left: Back + Title */}
+      <div className="flex items-center gap-3">
+        <button
           onClick={handleBack}
-          className="text-gray-400 hover:text-white transition-colors"
           title="Save & go back"
+          className="nf-btn-icon"
+          style={{ padding: '6px' }}
         >
-          <ArrowLeft className="w-5 h-5" />
+          <ArrowLeft className="w-4 h-4" />
         </button>
+
         {isEditingName ? (
           <input
             type="text"
             value={workflowName}
             onChange={(e) => setWorkflowName(e.target.value)}
-            onBlur={() => {
-              setIsEditingName(false);
-              handleSave();
-            }}
+            onBlur={() => { setIsEditingName(false); handleSave(); }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                setIsEditingName(false);
-                handleSave();
-              }
+              if (e.key === 'Enter') { setIsEditingName(false); handleSave(); }
             }}
-            className="bg-[#1a1a1a] text-white font-semibold text-sm border border-[#2a2a2a] rounded px-2 py-1 outline-none"
+            className="nf-input font-semibold text-sm"
+            style={{ minWidth: '200px', color: '#e4e1ed' }}
             autoFocus
           />
         ) : (
-          <h2 
-            className="text-white font-semibold cursor-pointer hover:bg-[#1a1a1a] px-2 py-1 rounded transition-colors"
+          <h2
+            className="font-semibold text-sm cursor-pointer px-2 py-1 rounded-lg transition-colors"
+            style={{ color: '#e4e1ed' }}
             onClick={() => setIsEditingName(true)}
+            title="Click to rename"
           >
             {workflowName}
           </h2>
         )}
       </div>
-      <div className="flex items-center gap-2">
+
+      {/* Center: Save status */}
+      <div className="absolute left-1/2 -translate-x-1/2">
         {lastSaved && !isSaving && (
-          <span className="flex items-center gap-1 text-xs text-gray-500">
-            <CheckCircle2 className="w-3 h-3 text-green-500" />
+          <span
+            className="flex items-center gap-1.5 text-xs px-3 py-1 rounded-full"
+            style={{
+              background: 'rgba(16, 185, 129, 0.08)',
+              border: '1px solid rgba(16, 185, 129, 0.2)',
+              color: '#34d399',
+            }}
+          >
+            <CheckCircle2 className="w-3 h-3" />
             Saved {lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
         )}
-        <button 
+      </div>
+
+      {/* Right: Actions */}
+      <div className="flex items-center gap-2">
+        <button
           onClick={handleSave}
-          disabled={isSaving}
-          className="flex items-center gap-2 bg-[#1a1a1a] hover:bg-[#2a2a2a] text-white px-3 py-1.5 rounded-md text-sm font-medium transition-colors border border-[#2a2a2a] disabled:opacity-50"
+          disabled={isSaving || isRunning}
+          className="nf-btn-ghost text-sm"
+          style={{ padding: '6px 14px' }}
         >
-          {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
           {isSaving ? 'Saving…' : 'Save'}
         </button>
-        <button 
-          onClick={handleRun}
-          disabled={isRunning}
-          className="flex items-center gap-2 bg-[#ca8a04] hover:bg-[#a16207] text-white px-4 py-1.5 rounded-md text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+
+        {/* Premium Save & Run button */}
+        <button
+          onClick={handleSaveAndRun}
+          disabled={isRunning || isSaving}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '0 4px 0 16px',
+            height: '36px',
+            borderRadius: '10px',
+            border: 'none',
+            cursor: isRunning || isSaving ? 'not-allowed' : 'pointer',
+            fontFamily: 'Inter, sans-serif',
+            fontSize: '13px',
+            fontWeight: 700,
+            letterSpacing: '-0.01em',
+            background: isRunning
+              ? 'rgba(255,255,255,0.05)'
+              : 'linear-gradient(135deg, #222 0%, #000 100%)',
+            color: isRunning ? 'rgba(255,255,255,0.3)' : 'white',
+            boxShadow: isRunning ? 'none' : '0 0 0 1px rgba(255,255,255,0.1), 0 4px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1)',
+            transition: 'all 0.15s ease',
+            position: 'relative',
+            overflow: 'hidden',
+          }}
+          onMouseEnter={e => {
+            if (!isRunning && !isSaving) {
+              const el = e.currentTarget as HTMLButtonElement;
+              el.style.boxShadow = '0 0 0 1px rgba(255,255,255,0.2), 0 8px 24px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.15)';
+              el.style.transform = 'translateY(-1px)';
+            }
+          }}
+          onMouseLeave={e => {
+            const el = e.currentTarget as HTMLButtonElement;
+            el.style.boxShadow = isRunning ? 'none' : '0 0 0 1px rgba(255,255,255,0.1), 0 4px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1)';
+            el.style.transform = 'translateY(0)';
+          }}
         >
-          {isRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-          {isRunning ? 'Running…' : 'Run'}
+          {/* Animated shimmer strip when running */}
+          {isRunning && (
+            <span
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.1) 50%, transparent 100%)',
+                animation: 'shimmer 1.5s ease infinite',
+                backgroundSize: '200% 100%',
+              }}
+            />
+          )}
+
+          <span style={{ position: 'relative', zIndex: 1 }}>
+            {isRunning ? 'Running…' : 'Run Workflow'}
+          </span>
+
+          {/* Right icon pill */}
+          <span
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '28px',
+              height: '28px',
+              borderRadius: '7px',
+              background: isRunning ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.15)',
+              marginLeft: '4px',
+              position: 'relative',
+              zIndex: 1,
+              flexShrink: 0,
+            }}
+          >
+            {isRunning
+              ? <Loader2 style={{ width: 13, height: 13, animation: 'spin 1s linear infinite' }} />
+              : <Zap style={{ width: 13, height: 13, fill: 'currentColor' }} />
+            }
+          </span>
         </button>
-        <div className="w-px h-6 bg-[#2a2a2a] mx-1" />
-        <button 
+
+        <div style={{ width: '1px', height: '22px', background: 'rgba(255,255,255,0.08)' }} />
+
+        <button
           onClick={handleDelete}
-          className="p-1.5 text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-md transition-all"
+          className="nf-btn-icon"
           title="Delete Workflow"
+          style={{ padding: '6px' }}
+          onMouseEnter={e => {
+            const el = e.currentTarget as HTMLButtonElement;
+            el.style.borderColor = 'rgba(239,68,68,0.4)';
+            el.style.color = '#f87171';
+            el.style.background = 'rgba(239,68,68,0.08)';
+          }}
+          onMouseLeave={e => {
+            const el = e.currentTarget as HTMLButtonElement;
+            el.style.borderColor = '';
+            el.style.color = '';
+            el.style.background = '';
+          }}
         >
           <Trash2 className="w-4 h-4" />
         </button>
-        <div className="w-px h-6 bg-[#2a2a2a] mx-1" />
+
         <button
           onClick={handleSignOut}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-400 hover:text-red-400 hover:bg-[#1a1a1a] rounded-md transition-colors border border-transparent hover:border-red-900/30"
-          title="Sign out"
+          className="nf-btn-ghost text-sm hidden sm:flex"
+          style={{ padding: '6px 12px' }}
+          onMouseEnter={e => {
+            const el = e.currentTarget as HTMLButtonElement;
+            el.style.borderColor = 'rgba(239,68,68,0.4)';
+            el.style.color = '#f87171';
+            el.style.background = 'rgba(239,68,68,0.08)';
+          }}
+          onMouseLeave={e => {
+            const el = e.currentTarget as HTMLButtonElement;
+            el.style.borderColor = '';
+            el.style.color = '';
+            el.style.background = '';
+          }}
         >
-          <LogOut className="w-4 h-4" />
-          <span className="hidden sm:block">Sign out</span>
+          <LogOut className="w-3.5 h-3.5" />
+          Sign out
         </button>
       </div>
     </div>
