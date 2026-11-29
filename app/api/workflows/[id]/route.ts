@@ -1,118 +1,45 @@
-import { NextResponse } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
-
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { userId } = await auth();
-  const { id } = await params;
-  
-  if (!userId) {
-    return new NextResponse("Unauthorized", { status: 401 });
-  }
-
-  try {
-    const workflow = await prisma.workflow.findUnique({
-      where: {
-        id: id,
-      }
-    });
-
-    if (!workflow) {
-      return new NextResponse("Not Found", { status: 404 });
-    }
-
-    // Basic authorization
-    const user = await prisma.user.findUnique({ where: { clerkId: userId } });
-    if (!user || workflow.userId !== user.id) {
-      return new NextResponse("Unauthorized", { status: 401 });
-    }
-
-    return NextResponse.json(workflow);
-  } catch (error) {
-    console.error(error);
-    return new NextResponse("Internal Server Error", { status: 500 });
-  }
+import {auth} from '@clerk/nextjs/server';
+import {z} from 'zod';
+import {prisma} from '@/lib/prisma';
+import {apiError,HttpError,readJson} from '@/lib/http';
+import {rateLimit} from '@/lib/db';
+import {graphSchema} from '@/lib/workflow/graph';
+import {assertOwnedMedia} from '@/lib/media';
+type Context={params:Promise<{id:string}>};
+const updateSchema=z.object({revision:z.number().int().nonnegative(),name:z.string().trim().min(1).max(120).optional(),nodes:z.array(z.unknown()).optional(),edges:z.array(z.unknown()).optional()}).strict().refine(b=>(b.nodes===undefined)===(b.edges===undefined),'Save nodes and edges together');
+export async function GET(_req:Request,{params}:Context) {
+ const {userId}=await auth();if(!userId)return new Response('Unauthorized',{status:401});
+ try {
+  const {id}=await params;
+  const workflow=await prisma.workflow.findFirst({where:{id,user:{clerkId:userId}}});
+  if(!workflow)throw new HttpError(404,'Workflow not found');
+  return Response.json(workflow,{headers:{'Cache-Control':'private, no-store'}});
+ }catch(error){return apiError(error);}
 }
-
-// Shared update logic used by both PUT (manual save) and POST (sendBeacon auto-save on exit)
-async function updateWorkflow(id: string, userId: string, body: { name?: string; nodes?: any; edges?: any; thumbnail?: string }) {
-  const user = await prisma.user.findUnique({ where: { clerkId: userId } });
-  if (!user) return new NextResponse("Unauthorized", { status: 401 });
-
-  const existing = await prisma.workflow.findUnique({ where: { id } });
-  if (!existing || existing.userId !== user.id) return new NextResponse("Unauthorized", { status: 401 });
-
-  const { name, nodes, edges, thumbnail } = body;
-  const workflow = await prisma.workflow.update({
-    where: { id },
-    data: {
-      name:      name      !== undefined ? name      : undefined,
-      nodes:     nodes     !== undefined ? nodes     : undefined,
-      edges:     edges     !== undefined ? edges     : undefined,
-      thumbnail: thumbnail !== undefined ? thumbnail : undefined,
-    },
+export async function PUT(req:Request,{params}:Context) {
+ const {userId}=await auth();if(!userId)return new Response('Unauthorized',{status:401});
+ try {
+  const {id}=await params,body=updateSchema.parse(await readJson(req));
+  await rateLimit(userId,'save',120);
+  const existing=await prisma.workflow.findFirst({where:{id,user:{clerkId:userId}},select:{userId:true}});
+  if(!existing)throw new HttpError(404,'Workflow not found');
+  const graph=body.nodes?graphSchema.parse({nodes:body.nodes,edges:body.edges}):undefined;
+  if(graph)await assertOwnedMedia(existing.userId,graph);
+  const workflow=await prisma.$transaction(async tx=>{
+    const updated=await tx.workflow.updateMany({where:{id,userId:existing.userId,revision:body.revision},data:{name:body.name,...(graph?{nodes:graph.nodes,edges:graph.edges}:{}),revision:{increment:1}}});
+    if(!updated.count)throw new HttpError(409,'This workflow changed in another tab. Export your draft, then reload before saving.');
+    return tx.workflow.findUniqueOrThrow({where:{id},select:{id:true,revision:true,updatedAt:true}});
   });
-  return NextResponse.json(workflow);
+  return Response.json(workflow);
+ }catch(error){return apiError(error);}
 }
-
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { userId } = await auth();
-  const { id } = await params;
-  if (!userId) return new NextResponse("Unauthorized", { status: 401 });
-  try {
-    const body = await req.json();
-    return await updateWorkflow(id, userId, body);
-  } catch (error) {
-    console.error(error);
-    return new NextResponse("Internal Server Error", { status: 500 });
-  }
-}
-
-// navigator.sendBeacon always fires POST — used for auto-save on page exit
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { userId } = await auth();
-  const { id } = await params;
-  if (!userId) return new NextResponse("Unauthorized", { status: 401 });
-  try {
-    const body = await req.json();
-    return await updateWorkflow(id, userId, body);
-  } catch (error) {
-    console.error(error);
-    return new NextResponse("Internal Server Error", { status: 500 });
-  }
-}
-
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { userId } = await auth();
-  const { id } = await params;
-  
-  if (!userId) {
-    return new NextResponse("Unauthorized", { status: 401 });
-  }
-
-  try {
-    const user = await prisma.user.findUnique({ where: { clerkId: userId } });
-    if (!user) {
-      return new NextResponse("Unauthorized", { status: 401 });
-    }
-
-    // Verify ownership
-    const existing = await prisma.workflow.findUnique({ where: { id: id } });
-    if (!existing || existing.userId !== user.id) {
-      return new NextResponse("Unauthorized", { status: 401 });
-    }
-
-    await prisma.workflow.delete({
-      where: {
-        id: id,
-      }
-    });
-
-    return new NextResponse(null, { status: 204 });
-  } catch (error) {
-    console.error(error);
-    return new NextResponse("Internal Server Error", { status: 500 });
-  }
+export const POST=PUT;
+export async function DELETE(_req:Request,{params}:Context) {
+ const {userId}=await auth();if(!userId)return new Response('Unauthorized',{status:401});
+ try {
+  const {id}=await params;
+  const deleted=await prisma.workflow.deleteMany({where:{id,user:{clerkId:userId}}});
+  if(!deleted.count)throw new HttpError(404,'Workflow not found');
+  return new Response(null,{status:204});
+ }catch(error){return apiError(error);}
 }

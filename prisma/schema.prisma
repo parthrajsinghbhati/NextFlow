@@ -7,11 +7,29 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum RunStatus {
+  pending
+  running
+  completed
+  failed
+  cancelled
+}
+
+enum ExecutionStatus {
+  pending
+  running
+  completed
+  failed
+  blocked
+  cancelled
+}
+
 model User {
   id        String     @id @default(uuid())
   clerkId   String     @unique
-  email     String     @unique
+  email     String?    @unique
   workflows Workflow[]
+  assets    Asset[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 }
@@ -21,36 +39,92 @@ model Workflow {
   name      String
   userId    String
   user      User          @relation(fields: [userId], references: [id])
+  revision  Int           @default(0)
   nodes     Json?
   edges     Json?
   thumbnail String?
   runs      WorkflowRun[]
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
+
+  @@index([userId, updatedAt, id])
 }
 
+// The immutable graph snapshot is also the durable job payload. No dual-write to a broker.
 model WorkflowRun {
-  id          String          @id @default(uuid())
-  workflowId  String
-  workflow    Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
-  status        String          @default("pending") // pending, running, completed, failed
-  executions    NodeExecution[]
-  snapshotNodes Json?
-  snapshotEdges Json?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id               String          @id @default(uuid())
+  workflowId       String
+  workflow         Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  status           RunStatus       @default(pending)
+  executions       NodeExecution[]
+  events           RunEvent[]
+  snapshotNodes    Json?
+  snapshotEdges    Json?
+  nodeIds          Json?
+  scope            String          @default("full")
+  idempotencyKey   String?
+  leaseOwner       String?
+  leaseExpiresAt   DateTime?
+  deadlineAt       DateTime?
+  cancelRequested  Boolean         @default(false)
+  error            String?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@unique([workflowId, idempotencyKey])
+  @@index([workflowId, createdAt, id])
+  @@index([status, createdAt])
+  @@index([status, leaseExpiresAt])
 }
 
 model NodeExecution {
-  id          String      @id @default(uuid())
+  id          String          @id @default(uuid())
   runId       String
-  run         WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  run         WorkflowRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
   nodeId      String
   nodeType    String
-  status      String      @default("pending") // pending, running, completed, failed
+  status      ExecutionStatus @default(pending)
+  attempt     Int             @default(1)
   inputData   Json?
   outputData  Json?
   error       String?
   startedAt   DateTime?
   completedAt DateTime?
+
+  @@unique([runId, nodeId, attempt])
+  @@index([runId, startedAt])
+}
+
+model RunEvent {
+  id        Int         @id @default(autoincrement())
+  runId     String
+  run       WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  event     String
+  payload   Json
+  createdAt DateTime    @default(now())
+
+  @@index([runId, id])
+}
+
+model Asset {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  publicId    String   @unique
+  url         String   @unique
+  kind        String
+  bytes       Int
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model RateLimit {
+  key       String   @id
+  count     Int      @default(1)
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

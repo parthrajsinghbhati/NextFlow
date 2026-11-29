@@ -1,0 +1,32 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { graphSchema, planGraph, canConnect, runSchema } = require('../lib/workflow/graph.ts');
+const node = (id, type='llm', data={}) => ({id,type,data,position:{x:0,y:0}});
+const edge = (id,source,target,targetHandle='user_message') => ({id,source,target,targetHandle});
+test('rejects cycles, dangling edges, duplicate IDs and scalar fan-in', () => {
+  for (const graph of [
+    {nodes:[node('a'),node('b')],edges:[edge('1','a','b'),edge('2','b','a')]},
+    {nodes:[node('a')],edges:[edge('1','missing','a')]},
+    {nodes:[node('a'),node('a')],edges:[]},
+    {nodes:[node('a'),node('b'),node('c')],edges:[edge('1','a','c'),edge('2','b','c')]},
+  ]) assert.equal(graphSchema.safeParse(graph).success,false);
+});
+test('plans a diamond with image fan-in and preserves independent levels', () => {
+  const graph={nodes:[node('a','uploadImage'),node('b','uploadImage'),node('c')],edges:[edge('1','a','c','images'),edge('2','b','c','images')]};
+  assert.deepEqual(planGraph(graph).map(level=>level.map(n=>n.id)),[['a','b'],['c']]);
+});
+test('image-generating LLM has image output and cannot connect to a text port', () => {
+  const source=node('a','llm',{model:'pollinations-flux'}), target=node('b');
+  assert.equal(canConnect(source,target,'images'),true);
+  assert.equal(canConnect(source,target,'user_message'),false);
+});
+test('persistence strips runtime output, errors and image collections', () => {
+  const graph=graphSchema.parse({nodes:[node('a','llm',{output:'large output',images:['old'],executionState:'running',error:'old'})],edges:[]});
+  assert.deepEqual(graph.nodes[0].data,{});
+});
+test('run validation rejects fallback IDs, unknown nodes and oversized graphs', () => {
+  const body={workflowId:'default',scope:'single',nodeIds:['a'],idempotencyKey:crypto.randomUUID(),nodes:[node('a')],edges:[]};
+  assert.equal(runSchema.safeParse(body).success,false);
+  assert.equal(runSchema.safeParse({...body,workflowId:crypto.randomUUID(),nodeIds:['missing']}).success,false);
+  assert.equal(graphSchema.safeParse({nodes:Array.from({length:101},(_,i)=>node(String(i))),edges:[]}).success,false);
+});

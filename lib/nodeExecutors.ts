@@ -1,156 +1,46 @@
 import sharp from 'sharp';
 import ffmpeg from 'fluent-ffmpeg';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { downloadMedia } from './media';
 
-function dataUrlToBuffer(dataUrl: string): { buffer: Buffer; mimeType: string } | null {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match) return null;
-  return { buffer: Buffer.from(match[2], 'base64'), mimeType: match[1] };
+export async function cropImage(imageUrl: string, x: number, y: number, width: number, height: number, signal?: AbortSignal): Promise<Buffer> {
+  const values = [x,y,width,height].map(Number);
+  if (values.some(v => !Number.isFinite(v) || v < 0 || v > 100) || width <= 0 || height <= 0 || x + width > 100 || y + height > 100) throw new Error('Crop rectangle must fit inside the image');
+  const buffer = await downloadMedia(imageUrl,'image',signal);
+  const image = sharp(buffer,{limitInputPixels:40_000_000});
+  const meta = await image.metadata();
+  if (!meta.width || !meta.height) throw new Error('Invalid image dimensions');
+  const left = Math.floor(meta.width * x / 100), top = Math.floor(meta.height * y / 100);
+  return image.extract({left,top,width:Math.min(meta.width-left,Math.max(1,Math.floor(meta.width*width/100))),height:Math.min(meta.height-top,Math.max(1,Math.floor(meta.height*height/100)))}).jpeg().toBuffer();
 }
-
-function bufferToDataUrl(buffer: Buffer, mimeType: string): string {
-  return `data:${mimeType};base64,${buffer.toString('base64')}`;
+export function timestampSeconds(timestamp: string | number) {
+  const value = typeof timestamp === 'number' ? timestamp : timestamp.split(':').reduce((sum,part)=>sum*60+Number(part),0);
+  if (!Number.isFinite(value) || value < 0 || value > 86_400) throw new Error('Invalid timestamp');
+  return value;
 }
-
-async function fetchBuffer(url: string): Promise<{ buffer: Buffer; mimeType: string }> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-  const arrayBuffer = await res.arrayBuffer();
-  const mimeType = res.headers.get('content-type') || 'application/octet-stream';
-  return { buffer: Buffer.from(arrayBuffer), mimeType };
-}
-
-export async function cropImage(
-  imageUrl: string,
-  xPercent: number,
-  yPercent: number,
-  widthPercent: number,
-  heightPercent: number
-): Promise<string> {
-  let buffer: Buffer;
-
-  const parsed = dataUrlToBuffer(imageUrl);
-  if (parsed) {
-    buffer  = parsed.buffer;
-  } else if (imageUrl.startsWith('http')) {
-    const fetched = await fetchBuffer(imageUrl);
-    buffer   = fetched.buffer;
-  } else {
-    throw new Error('Unsupported image URL format');
-  }
-
-  const img     = sharp(buffer);
-  const meta    = await img.metadata();
-  const w       = meta.width  || 800;
-  const h       = meta.height || 600;
-
-  const left   = Math.round(w * (xPercent     / 100));
-  const top    = Math.round(h * (yPercent     / 100));
-  const width  = Math.round(w * (widthPercent / 100));
-  const height = Math.round(h * (heightPercent / 100));
-
-  const cropped = await img
-    .extract({ left, top, width: Math.max(1, width), height: Math.max(1, height) })
-    .toBuffer();
-
-  return bufferToDataUrl(cropped, 'image/jpeg');
-}
-
-export async function extractFrame(videoUrl: string, timestamp: string | number): Promise<string> {
-  const tmpDir     = os.tmpdir();
-  const outputPath = path.join(tmpDir, `${uuidv4()}.jpg`);
-
-  let inputPath: string;
-  let tmpInputCreated = false;
-
-  if (videoUrl.startsWith('/')) {
-    inputPath = path.join(process.cwd(), 'public', videoUrl);
-    if (!fs.existsSync(inputPath)) {
-      throw new Error(`Video file not found on server: ${videoUrl}`);
+export async function extractFrame(videoUrl: string, timestamp: string | number, signal?: AbortSignal): Promise<Buffer> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'nextflow-'));
+  try {
+    const input = path.join(dir,'input.mp4'), output = path.join(dir,'frame.jpg');
+    await fs.writeFile(input,await downloadMedia(videoUrl,'video',signal));
+    const configuredPath = process.env.FFMPEG_PATH;
+    if (configuredPath) ffmpeg.setFfmpegPath(configuredPath);
+    else {
+      const binary = require('@ffmpeg-installer/ffmpeg') as {path:string};
+      ffmpeg.setFfmpegPath(binary.path);
     }
-  } else if (videoUrl.startsWith('data:')) {
-    const parsed = dataUrlToBuffer(videoUrl);
-    if (!parsed) throw new Error('Invalid video data URL');
-    inputPath = path.join(tmpDir, `${uuidv4()}.mp4`);
-    fs.writeFileSync(inputPath, parsed.buffer);
-    tmpInputCreated = true;
-  } else if (videoUrl.startsWith('http')) {
-    inputPath = videoUrl;
-  } else {
-    throw new Error('Unsupported video URL format for frame extraction');
-  }
-
-  const tsRaw = String(timestamp ?? 0).trim();
-  let tsSeconds: number;
-  if (typeof timestamp === 'number') {
-    tsSeconds = Math.max(0, timestamp);
-  } else if (tsRaw.includes(':')) {
-    const parts = tsRaw.split(':').map(Number);
-    tsSeconds = parts.length === 3
-      ? (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0)
-      : (parts[0] || 0) * 60 + (parts[1] || 0);
-  } else if (tsRaw.endsWith('%')) {
-    tsSeconds = Math.max(0, parseFloat(tsRaw) / 100);
-  } else {
-    tsSeconds = Math.max(0, parseFloat(tsRaw) || 0);
-  }
-
-  await new Promise<void>((resolve, reject) => {
-    ffmpeg(inputPath)
-      .seekInput(tsSeconds)
-      .frames(1)
-      .format('image2')
-      .output(outputPath)
-      .on('end', () => resolve())
-      .on('error', (err: Error) => reject(new Error(`FFmpeg: ${err.message}`)))
-      .run();
-  });
-
-  if (!fs.existsSync(outputPath)) {
-    throw new Error('FFmpeg ran but produced no output file');
-  }
-
-  const frameBuffer = fs.readFileSync(outputPath);
-  const result = bufferToDataUrl(frameBuffer, 'image/jpeg');
-
-  if (tmpInputCreated && fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
-  if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
-
-  return result;
-}
-
-export function extractNodeOutput(nodeType: string, data: any): any {
-  switch (nodeType) {
-    case 'text':         return data.text        ?? '';
-    case 'uploadImage':  return data.image_url   ?? '';
-    case 'uploadVideo':  return data.video_url   ?? '';
-    case 'llm':          return data.output      ?? '';
-    case 'cropImage':    return data.output      ?? data.image_url ?? '';
-    case 'extractFrame': return data.output      ?? '';
-    default:
-      return data.output ?? data.text ?? data.image_url ?? data.video_url ?? '';
-  }
-}
-
-export function propagateOutput(nodeId: string, outputVal: any, edges: any[], nodeState: Map<string, any>) {
-  for (const edge of edges.filter((e: any) => e.source === nodeId)) {
-    const targetState  = nodeState.get(edge.target) ?? {};
-    const handle       = edge.targetHandle;
-
-    if (handle === 'images') {
-      const existing = targetState[handle];
-      if (Array.isArray(existing)) {
-        nodeState.set(edge.target, { ...targetState, [handle]: [...existing, outputVal] });
-      } else if (existing) {
-        nodeState.set(edge.target, { ...targetState, [handle]: [existing, outputVal] });
-      } else {
-        nodeState.set(edge.target, { ...targetState, [handle]: [outputVal] });
-      }
-    } else {
-      nodeState.set(edge.target, { ...targetState, [handle]: outputVal });
-    }
-  }
+    await new Promise<void>((resolve,reject)=>{
+      const command = ffmpeg(input).inputOptions(['-protocol_whitelist file,pipe']).seekInput(timestampSeconds(timestamp)).frames(1).format('image2').output(output);
+      const abort = () => command.kill('SIGKILL');
+      const timer = setTimeout(abort,30_000);
+      const cleanup = () => {clearTimeout(timer);signal?.removeEventListener('abort',abort);};
+      command.on('end',()=>{cleanup();resolve();}).on('error',()=>{cleanup();reject(new Error('Frame extraction failed or timed out'));});
+      if (signal?.aborted) { cleanup(); reject(new Error('Run cancelled')); return; }
+      command.run(); signal?.addEventListener('abort',abort,{once:true});
+      if (signal?.aborted) abort();
+    });
+    return fs.readFile(output);
+  } finally { await fs.rm(dir,{recursive:true,force:true}); }
 }

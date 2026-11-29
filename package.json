@@ -7,7 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test": "node --require ./scripts/register.cjs --test tests/*.test.cjs",
+    "typecheck": "tsc --noEmit --incremental false",
+    "build:worker": "tsc -p tsconfig.worker.json",
+    "worker": "node --env-file-if-exists=.env .worker/scripts/worker.js",
+    "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.2.5",
