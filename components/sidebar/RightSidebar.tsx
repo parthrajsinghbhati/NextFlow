@@ -14,10 +14,13 @@ import { RunHistoryItem } from "./RunHistoryItem";
 
 export function RightSidebar() {
   const workflowId          = useWorkflowStore(s => s.workflowId);
-  const setPreviewRun        = useWorkflowStore(s => s.setPreviewRun);
+  const preview = useWorkflowStore(s => s.setPreviewRun);
+  const isExecuting = useWorkflowStore(s => s.isRunning);
   const previewRunId         = useWorkflowStore(s => s.previewRunId);
   const lastRunCompletedAt   = useWorkflowStore((s: any) => s.lastRunCompletedAt);
 
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState('');
   const [runs, setRuns]                   = useState<any[]>([]);
   const [expandedRuns, setExpandedRuns]   = useState<Record<string, boolean>>({});
   const [width, setWidth]                 = useState(DEFAULT_WIDTH);
@@ -27,30 +30,49 @@ export function RightSidebar() {
   const startWidth  = useRef(DEFAULT_WIDTH);
 
   const fetchHistory = useCallback(async () => {
-    if (!workflowId) return;
+    if (!workflowId || document.hidden) return;
     try {
-      const res = await fetch(`/api/history?workflowId=${workflowId}`);
-      if (res.ok) setRuns(await res.json());
-    } catch (err) {
-      console.error("Failed to fetch history", err);
-    }
+      const res = await fetch(`/api/history?workflowId=${workflowId}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('Could not load history');
+      const data = await res.json();
+      if (useWorkflowStore.getState().workflowId !== workflowId) return;
+      setRuns(data.items); setNextCursor(data.nextCursor); setHistoryError('');
+    } catch { if (useWorkflowStore.getState().workflowId === workflowId) setHistoryError('Could not load history. Use Refresh to retry.'); }
   }, [workflowId]);
-
+  const loadMore = async () => {
+    if (!nextCursor) return;
+    const res = await fetch(`/api/history?workflowId=${workflowId}&cursor=${nextCursor}`);
+    if (!res.ok) { setHistoryError('Could not load more runs'); return; }
+    const data = await res.json();
+    if (useWorkflowStore.getState().workflowId !== workflowId) return;
+    setRuns(previous => [...previous, ...data.items.filter((r: any) => !previous.some(p => p.id === r.id))]); setNextCursor(data.nextCursor);
+  };
+  const loadDetails = async (run: any) => {
+    const response = await fetch(`/api/runs/${run.id}`, { cache: 'no-store' });
+    if (!response.ok) { setHistoryError('Could not load run details'); return null; }
+    const detail = await response.json();
+    if (useWorkflowStore.getState().workflowId !== workflowId) return null;
+    setRuns(previous => previous.map(r => r.id === run.id ? detail : r));
+    return detail;
+  };
+  const setPreviewRun = async (run: any) => {
+    if (!run) { preview(null); return; }
+    const detail = await loadDetails(run); if (detail) preview(detail);
+  };
   useEffect(() => {
-    setRuns([]);
-    fetchHistory();
-  }, [workflowId]);
-
-  // Auto-refresh when a run completes
+    setRuns([]); setExpandedRuns({}); setNextCursor(null);
+    void fetchHistory();
+    const refresh = () => { if (!document.hidden) void fetchHistory(); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [fetchHistory]);
+  useEffect(() => { if (lastRunCompletedAt) void fetchHistory(); }, [lastRunCompletedAt, fetchHistory]);
+  const hasActiveRuns = isExecuting || runs.some(r => ['pending','running'].includes(r.status));
   useEffect(() => {
-    if (lastRunCompletedAt) fetchHistory();
-  }, [lastRunCompletedAt]);
-
-  useEffect(() => {
-    const isRunning = runs.some(r => r.status === "running");
-    const interval  = setInterval(fetchHistory, isRunning ? 2000 : 8000);
+    if (!hasActiveRuns || isCollapsed) return;
+    const interval = setInterval(() => { void fetchHistory(); }, 3000);
     return () => clearInterval(interval);
-  }, [runs, fetchHistory]);
+  }, [hasActiveRuns, isCollapsed, fetchHistory]);
 
   const onMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -84,7 +106,9 @@ export function RightSidebar() {
   }, []);
 
   const toggleRun = (run: any) => {
-    setExpandedRuns(prev => ({ ...prev, [run.id]: !prev[run.id] }));
+    const expand = !expandedRuns[run.id];
+    setExpandedRuns(previous => ({ ...previous, [run.id]: expand }));
+    if (expand) void loadDetails(run);
   };
 
   const sidebarStyle: React.CSSProperties = {
@@ -173,6 +197,7 @@ export function RightSidebar() {
         {/* Content */}
         {!isCollapsed && (
           <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2 pb-10 custom-scrollbar">
+            {historyError && <p role="alert" className="text-xs text-red-300">{historyError}</p>}
             {!workflowId ? (
               <div className="flex flex-col items-center justify-center mt-20 gap-3 opacity-40">
                 <div
@@ -193,12 +218,12 @@ export function RightSidebar() {
                 </div>
                 <div className="text-center">
                   <p className="text-sm font-medium" style={{ color: '#ccc3d8' }}>No runs yet</p>
-                  <p className="text-xs mt-1" style={{ color: 'rgba(255,255,255,0.3)' }}>Hit "Run Workflow" to start</p>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(255,255,255,0.3)' }}>Hit &quot;Run Workflow&quot; to start</p>
                 </div>
               </div>
             ) : (
               runs.map((run, idx) => {
-                const isExpanded = expandedRuns[run.id] ?? (idx === 0);
+                const isExpanded = expandedRuns[run.id] ?? false;
                 return (
                   <RunHistoryItem
                     key={run.id}
@@ -213,6 +238,7 @@ export function RightSidebar() {
                 );
               })
             )}
+            {nextCursor && <button className="nf-btn-ghost" onClick={() => { void loadMore(); }}>Load older runs</button>}
           </div>
         )}
       </div>

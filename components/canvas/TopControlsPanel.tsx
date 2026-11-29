@@ -1,6 +1,8 @@
 import { Panel, useReactFlow } from "@xyflow/react";
 import { Undo, Redo, Maximize, Download, Upload } from "lucide-react";
 import toast from "react-hot-toast";
+import { graphSchema } from "@/lib/workflow/graph";
+import { useWorkflowStore } from "@/store/workflowStore";
 
 interface TopControlsPanelProps {
   workflowName: string;
@@ -15,7 +17,7 @@ export function TopControlsPanel({ workflowName, nodes, edges, undo, redo, setNo
   const { fitView } = useReactFlow();
 
   const exportJson = () => {
-    const data = { nodes, edges, name: workflowName };
+    const data = { ...graphSchema.parse({ nodes, edges }), name: workflowName };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -29,13 +31,14 @@ export function TopControlsPanel({ workflowName, nodes, edges, undo, redo, setNo
   const importJson = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
+      if (file.size > 512 * 1024) { toast.error('Workflow file exceeds 512 KB'); return; }
       const reader = new FileReader();
       reader.onload = (e) => {
         try {
           const content = e.target?.result as string;
           const data = JSON.parse(content);
           if (data.nodes && data.edges) {
-            setNodesAndEdges(data.nodes, data.edges);
+            useWorkflowStore.getState().importGraph(data);
             toast.success('Workflow imported');
           }
         } catch (err) {

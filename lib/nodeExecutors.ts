@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import ffmpeg from 'fluent-ffmpeg';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,8 +29,7 @@ export async function extractFrame(videoUrl: string, timestamp: string | number,
     const configuredPath = process.env.FFMPEG_PATH;
     if (configuredPath) ffmpeg.setFfmpegPath(configuredPath);
     else {
-      const binary = require('@ffmpeg-installer/ffmpeg') as {path:string};
-      ffmpeg.setFfmpegPath(binary.path);
+      ffmpeg.setFfmpegPath(ffmpegInstaller.path);
     }
     await new Promise<void>((resolve,reject)=>{
       const command = ffmpeg(input).inputOptions(['-protocol_whitelist file,pipe']).seekInput(timestampSeconds(timestamp)).frames(1).format('image2').output(output);

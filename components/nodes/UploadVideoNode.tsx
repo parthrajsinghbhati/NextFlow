@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState } from 'react';
+import { uploadMedia } from '@/lib/uploadClient';
 import { Handle, Position, NodeProps } from '@xyflow/react';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { X, Video as VideoIcon, Upload, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
@@ -20,27 +21,13 @@ export function UploadVideoNode({ id, data }: NodeProps) {
   const isError   = executionState === 'error';
 
   const uploadToCloudinary = async (file: File) => {
-    if (!file.type.startsWith('video/')) { setUploadError('Please select a video file'); return; }
-    const cloudName    = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-    if (!cloudName || !uploadPreset) { setUploadError('Cloudinary config missing in .env'); return; }
     setUploading(true); setUploadError('');
-    setFileInfo({ name: file.name, sizeMB: (file.size / (1024 * 1024)).toFixed(1) });
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('upload_preset', uploadPreset);
-      formData.append('folder', 'nextflow');
-      formData.append('resource_type', 'video');
-      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, { method: 'POST', body: formData });
-      if (!res.ok) { const e = await res.json(); throw new Error(e.error?.message || 'Upload failed'); }
-      const result = await res.json();
-      updateNodeData(id, { video_url: result.secure_url });
-    } catch (err: any) {
-      setUploadError(err.message || 'Upload failed');
-    } finally {
-      setUploading(false);
-    }
+      const url = await uploadMedia(file, 'video');
+      updateNodeData(id, { video_url: url });
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'Upload failed');
+    } finally { setUploading(false); }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -78,7 +65,7 @@ export function UploadVideoNode({ id, data }: NodeProps) {
           {isSuccess && <CheckCircle style={{ width: 12, height: 12, color: '#10b981' }} />}
           {isError   && <AlertCircle style={{ width: 12, height: 12, color: '#ef4444' }} />}
         </div>
-        <button onClick={() => removeNode(id)}
+        <button aria-label="Delete node" onClick={() => removeNode(id)}
           style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.3)', padding: '3px', borderRadius: '5px', display: 'flex' }}
           onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = '#f87171'; }}
           onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.3)'; }}
@@ -128,7 +115,7 @@ export function UploadVideoNode({ id, data }: NodeProps) {
             ✓ Cloudinary Stored{videoDims ? ` (${videoDims.w}×${videoDims.h})` : ''}
           </div>
           <button
-            onClick={() => { updateNodeData(id, { video_url: '' }); setVideoDims(null); setFileInfo(null); }}
+            aria-label="Remove media" onClick={() => { updateNodeData(id, { video_url: '' }); setVideoDims(null); setFileInfo(null); }}
             style={{ position: 'absolute', top: 6, right: 6, background: 'rgba(239,68,68,0.8)', border: 'none', borderRadius: '6px', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center', zIndex: 10 }}
           >
             <X style={{ width: 10, height: 10, color: 'white' }} />

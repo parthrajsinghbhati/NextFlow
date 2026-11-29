@@ -22,6 +22,7 @@ import { PulsatingEdge } from "./PulsatingEdge";
 import { TopControlsPanel } from "./TopControlsPanel";
 import { PreviewPanel } from "./PreviewPanel";
 import toast from "react-hot-toast";
+import { canConnect, type GraphNode } from "@/lib/workflow/graph";
 
 const nodeTypes = {
   text: TextNode,
@@ -62,7 +63,7 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
     onConnect: storeOnConnect,
     addNode, removeNode, setSelectedNodes,
     undo, redo, setNodesAndEdges,
-    previewRunId, setPreviewRun, applyPreview
+    previewRunId, previewGraph, setPreviewRun, applyPreview
   } = useWorkflowStore();
 
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
@@ -71,18 +72,10 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
   const onConnect = useCallback((params: Connection) => {
     const sourceNode = nodes.find(n => n.id === params.source);
     if (!sourceNode) return;
-    const sourceType = sourceNode.type;
-    const targetHandle = params.targetHandle;
-    let isValid = false;
-    if (sourceType === 'uploadVideo') {
-      isValid = targetHandle === 'video_url';
-    } else if (['uploadImage', 'cropImage', 'extractFrame'].includes(sourceType || '')) {
-      isValid = ['image_url', 'images'].includes(targetHandle || '');
-    } else if (['text', 'llm'].includes(sourceType || '')) {
-      isValid = ['system_prompt', 'user_message', 'timestamp', 'x_percent', 'y_percent', 'width_percent', 'height_percent', 'prompt'].includes(targetHandle || '');
-    }
-    if (!isValid) { toast.error("Incompatible connection"); return; }
-    storeOnConnect(params);
+    const targetNode = nodes.find(n => n.id === params.target);
+    if (!targetNode || !canConnect(sourceNode as GraphNode, targetNode as GraphNode, params.targetHandle || '')) { toast.error("Incompatible connection"); return; }
+    try { storeOnConnect(params); } catch (error) { toast.error(error instanceof Error ? error.message : 'Invalid connection'); }
+
   }, [nodes, storeOnConnect]);
 
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -113,12 +106,14 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
       style={{ background: 'var(--nf-bg)' }}
     >
       <ReactFlow
-        nodes={nodes}
-        edges={edges}
+        nodes={previewGraph?.nodes ?? nodes}
+        edges={previewGraph?.edges ?? edges}
+        nodesDraggable={!previewRunId && !isRunning}
+        nodesConnectable={!previewRunId && !isRunning}
+        elementsSelectable={!previewRunId && !isRunning}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
-        onNodesDelete={onNodesDelete}
         onDragOver={onDragOver}
         onDrop={onDrop}
         onSelectionChange={handleSelectionChange}

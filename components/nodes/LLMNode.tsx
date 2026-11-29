@@ -27,7 +27,7 @@ export function LLMNode({ id, data }: NodeProps) {
   const isError    = executionState === 'error';
   const error      = data.error  as string;
   const output     = data.output as string;
-  const isImageOutput = typeof output === 'string' && output.startsWith('data:image/');
+  const isImageOutput = typeof output === 'string' && (output.startsWith('data:image/') || (isImageGen && output.startsWith('https://')));
 
   const imgW = (data.img_width  as number) || 512;
   const imgH = (data.img_height as number) || 512;

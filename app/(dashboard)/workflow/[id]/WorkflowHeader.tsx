@@ -9,7 +9,9 @@ interface WorkflowHeaderProps {
   setWorkflowName: (name: string) => void;
   setIsEditingName: (val: boolean) => void;
   handleBack: () => void;
-  handleSave: () => void;
+  handleSave: () => Promise<boolean>;
+  dirty: boolean;
+  handleCancel: () => void;
   handleRun: () => void;
   handleDelete: () => void;
   handleSignOut: () => void;
@@ -28,11 +30,11 @@ export function WorkflowHeader({
   handleRun,
   handleDelete,
   handleSignOut,
+  dirty, handleCancel,
 }: WorkflowHeaderProps) {
 
   const handleSaveAndRun = async () => {
-    await handleSave();
-    await handleRun();
+    if (await handleSave()) await handleRun();
   };
 
   return (
@@ -84,7 +86,7 @@ export function WorkflowHeader({
 
       {/* Center: Save status */}
       <div className="absolute left-1/2 -translate-x-1/2">
-        {lastSaved && !isSaving && (
+        {lastSaved && !isSaving && !dirty && (
           <span
             className="flex items-center gap-1.5 text-xs px-3 py-1 rounded-full"
             style={{
@@ -99,8 +101,10 @@ export function WorkflowHeader({
         )}
       </div>
 
+      {dirty && <span role="status" className="hidden md:inline text-xs text-amber-300">Unsaved changes</span>}
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
+        {isRunning && <button onClick={handleCancel} className="nf-btn-ghost">Cancel run</button>}
         <button
           onClick={handleSave}
           disabled={isSaving || isRunning}
@@ -193,6 +197,7 @@ export function WorkflowHeader({
         <div style={{ width: '1px', height: '22px', background: 'rgba(255,255,255,0.08)' }} />
 
         <button
+          disabled={isRunning}
           onClick={handleDelete}
           className="nf-btn-icon"
           title="Delete Workflow"

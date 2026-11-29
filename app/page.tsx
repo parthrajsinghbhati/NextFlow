@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Plus, LogOut, Workflow, Clock, Trash2, FileEdit, Search, ChevronDown, Image, Brain, Scissors } from "lucide-react";
 import toast from "react-hot-toast";
+import { responseError } from "@/lib/runClient";
 
 // ─── Templates (complex workflows) ───────────────────────────────────────────
 const TEMPLATES = [
@@ -24,7 +25,7 @@ const TEMPLATES = [
     ],
     edges: [
       { id: "e1", source: "n-img",   target: "n-llm1",  sourceHandle: "output", targetHandle: "images"       },
-      { id: "e2", source: "n-vid",   target: "n-frame",  sourceHandle: "output", targetHandle: "video_url"    },
+      { id: "e2", source: "n-vid",   target: "n-frame",  sourceHandle: "video_url", targetHandle: "video_url"    },
       { id: "e3", source: "n-frame", target: "n-llm1",   sourceHandle: "output", targetHandle: "images"       },
       { id: "e4", source: "n-sys",   target: "n-llm1",   sourceHandle: "output", targetHandle: "system_prompt"},
       { id: "e5", source: "n-llm1",  target: "n-llm2",   sourceHandle: "output", targetHandle: "user_message" },
@@ -52,7 +53,7 @@ const TEMPLATES = [
   },
 ];
 
-type WorkflowType = { id: string; name: string; updatedAt: string; thumbnail?: string };
+type WorkflowType = { revision: number; id: string; name: string; updatedAt: string; thumbnail?: string };
 type SortKey = "updated_desc" | "updated_asc" | "name_asc";
 
 function FloatingCard({ label, Icon, color, style }: { label: string; Icon: any; color: string; style?: React.CSSProperties }) {
@@ -75,6 +76,9 @@ export default function Dashboard() {
   const router = useRouter();
 
   const [workflows, setWorkflows] = useState<WorkflowType[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [creating, setCreating] = useState(false);
   const [loading, setLoading]     = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName]   = useState("");
@@ -87,18 +91,30 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!isSignedIn) return;
-    fetch("/api/workflows", { cache: "no-store" })
-      .then(r => (r.ok ? r.json() : []))
-      .then(setWorkflows)
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    const controller = new AbortController();
+    fetch("/api/workflows", { cache: "no-store", signal: controller.signal })
+      .then(async r => { if (!r.ok) throw new Error(await responseError(r)); return r.json(); })
+      .then(data => { setWorkflows(data.items); setNextCursor(data.nextCursor); setLoadError(''); })
+      .catch(error => { if (!controller.signal.aborted) setLoadError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [isSignedIn]);
-
+  const loadMore = async () => {
+    if (!nextCursor) return;
+    try {
+      const response = await fetch(`/api/workflows?cursor=${nextCursor}`);
+      if (!response.ok) throw new Error(await responseError(response));
+      const data = await response.json();setWorkflows(previous => [...previous,...data.items.filter((w: WorkflowType) => !previous.some(p => p.id === w.id))]);setNextCursor(data.nextCursor);
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not load workflows'); }
+  };
   const createWorkflow = async (name: string, nodes?: any[], edges?: any[]) => {
-    const res = await fetch("/api/workflows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, nodes, edges }) });
-    if (!res.ok) { toast.error("Failed to create workflow"); return; }
-    const { id } = await res.json();
-    router.push(`/workflow/${id}`);
+    if (creating) return; setCreating(true);
+    try {
+      const res = await fetch("/api/workflows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, nodes, edges }) });
+      if (!res.ok) throw new Error(await responseError(res));
+      const { id } = await res.json();router.push(`/workflow/${id}`);
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not create workflow'); }
+    finally { setCreating(false); }
   };
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
@@ -110,8 +126,8 @@ export default function Dashboard() {
   };
 
   const handleRename = async (id: string) => {
-    const res = await fetch(`/api/workflows/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: editName }) });
-    if (res.ok) { setWorkflows(ws => ws.map(w => (w.id === id ? { ...w, name: editName } : w))); setEditingId(null); }
+    const res = await fetch(`/api/workflows/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: editName, revision: workflows.find(w => w.id === id)?.revision }) });
+    if (res.ok) { const saved = await res.json();setWorkflows(ws => ws.map(w => (w.id === id ? { ...w, name: editName, revision: saved.revision, updatedAt: saved.updatedAt } : w))); setEditingId(null); }
     else toast.error("Rename failed");
   };
 
@@ -202,6 +218,8 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {loadError && <p role="alert" className="px-4 py-2 text-red-300">{loadError} <button onClick={() => window.location.reload()}>Retry</button></p>}
+      {nextCursor && <button className="nf-btn-ghost mx-4" onClick={() => { void loadMore(); }}>Load more workflows</button>}
       {/* ── Content ── */}
       <div style={{ padding: "36px 64px 80px" }} onClick={() => setShowSort(false)}>
 
@@ -236,7 +254,7 @@ export default function Dashboard() {
             ))}
 
             {!loading && sorted.length === 0 && search && (
-              <div style={{ gridColumn: "1/-1", textAlign: "center", color: "#333", fontSize: 14, paddingTop: 48 }}>No workflows match "{search}"</div>
+              <div style={{ gridColumn: "1/-1", textAlign: "center", color: "#333", fontSize: 14, paddingTop: 48 }}>No workflows match &quot;{search}&quot;</div>
             )}
             {!loading && workflows.length === 0 && !search && (
               <div style={{ gridColumn: "1/-1", textAlign: "center", color: "#333", fontSize: 14, paddingTop: 48 }}>No workflows yet — use Templates to get started.</div>
