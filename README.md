@@ -20,7 +20,7 @@ Fill in `.env`:
 | `DATABASE_URL` | PostgreSQL connection used by the app |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Authentication |
 | `GROQ_API_KEY` | Text and vision generation |
-| `POLLINATIONS_API_KEY` | Server-only Pollinations `sk_` secret key for Flux image generation |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Image generation using a Cloudflare Workers Free account |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed uploads, upload verification, and generated image storage |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | Verify account-deletion webhooks |
 | `CRON_SECRET` | Authenticate daily media cleanup; use a random secret of at least 32 characters |
@@ -114,7 +114,7 @@ The Google Font requires network access during builds. Media processing needs th
 | Workflow creation | 30 per user per hour; 1,000 workflows per user |
 | Saves | 120 per user per minute |
 
-These are application defaults, not provider guarantees. Groq options use GPT OSS 20B/120B and Qwen 3.8 27B (vision preview), checked against [supported models](https://console.groq.com/docs/models) on 2026-11-30. Legacy Llama/Gemma model IDs are mapped to current replacements when validating a graph; review the selected model and its pricing before running migrated workflows. Provider availability and image-service access can change; configure and verify providers before relying on them. [Pollinations image generation](https://gen.pollinations.ai/docs) uses the authenticated `gen.pollinations.ai/image/` endpoint with the `flux` model alias. Configure a server-only `POLLINATIONS_API_KEY` (`sk_`) and Cloudinary storage before using it. Provider balance, model permissions, and rate limits apply; errors distinguish these cases. Image generation requests are not automatically replayed. The internal legacy model key `pollinations-flux` remains for saved-graph compatibility.
+These are application defaults, not provider guarantees. Groq options use GPT OSS 20B/120B and Qwen 3.8 27B (vision preview), checked against [supported models](https://console.groq.com/docs/models) on 2026-11-30. Legacy Llama/Gemma model IDs are mapped to current replacements when validating a graph; review the selected model and its pricing before running migrated workflows. Provider availability and image-service access can change; configure and verify providers before relying on them. Image generation uses [Cloudflare Workers AI Flux Schnell](https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/) on a **Workers Free account**. Its [free daily allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/) is 10,000 neurons shared across the account; Free-plan requests stop when the allowance is exhausted. Keep that account on Workers Free: paid plans can charge beyond the allowance. Configure server-only `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` using Workers AI → Use REST API, plus Cloudinary storage. No Worker deployment or move from Vercel is needed. Pollinations is no longer called, even if its old key remains configured; legacy `pollinations-flux` selections normalize to `cloudflare-flux-schnell`. The provider uses four diffusion steps and a maximum 2,048-character prompt. The returned image is cropped/resized to the chosen output size. Requests are not retried automatically, and no paid-provider fallback is used.
 
 ## Checks
 

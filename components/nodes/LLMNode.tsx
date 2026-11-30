@@ -3,10 +3,8 @@
 import { useEffect, useRef } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
 import { useWorkflowStore } from '@/store/workflowStore';
-import { DEFAULT_MODEL, modelCatalog, normalizeModel } from '@/lib/workflow/models';
+import { DEFAULT_MODEL, IMAGE_MODEL, modelCatalog, normalizeModel } from '@/lib/workflow/models';
 import { X, Brain, Play, Loader2, CheckCircle, AlertCircle, Sparkles, Download } from 'lucide-react';
-
-const IMAGE_GEN_MODEL = 'pollinations-flux';
 
 const SIZE_OPTIONS = [
   { label: '512 × 512',   w: 512,  h: 512  },
@@ -23,7 +21,7 @@ export function LLMNode({ id, data }: NodeProps) {
   const outputRef = useRef<HTMLDivElement>(null);
 
   const model          = String(normalizeModel(data.model) || DEFAULT_MODEL);
-  const isImageGen     = model === IMAGE_GEN_MODEL;
+  const isImageGen     = model === IMAGE_MODEL;
   const executionState = data.executionState as string;
   const isPending = executionState === 'pending';
   const isRunning  = executionState === 'running';
@@ -132,7 +130,7 @@ export function LLMNode({ id, data }: NodeProps) {
       {/* Size picker (image gen only) */}
       {isImageGen && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-          <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.35)', whiteSpace: 'nowrap' }}>Size</span>
+          <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.35)', whiteSpace: 'nowrap' }}>Output size</span>
           <select
             value={currentSize}
             onChange={(e) => {
@@ -147,6 +145,7 @@ export function LLMNode({ id, data }: NodeProps) {
         </div>
       )}
 
+      {isImageGen && <p className="mb-2 text-[10px] text-amber-200/70">Workers Free account required · daily quota applies</p>}
       {/* Handles + Labels */}
       <div style={{ position: 'relative', height: isImageGen ? '48px' : '88px', marginBottom: '4px' }}>
         {!isImageGen && (

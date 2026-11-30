@@ -4,7 +4,7 @@ import { cropImage, extractFrame } from '../nodeExecutors';
 import { cloudinaryConfig, downloadMedia, readBounded, storeImage } from '../media';
 import { generateImage } from './imageProvider';
 import type { GraphNode, NodeType } from './graph';
-import { DEFAULT_MODEL, VISION_MODEL, MAX_VISION_IMAGES } from './models';
+import { DEFAULT_MODEL, VISION_MODEL, IMAGE_MODEL, MAX_VISION_IMAGES, normalizeModel } from './models';
 
 type Executor = (data: Record<string,unknown>, context: {userId:string;runId:string;signal:AbortSignal}) => Promise<string>;
 async function providerFetch(url: string, init: RequestInit, signal: AbortSignal) {
@@ -21,14 +21,14 @@ const executors: Record<NodeType,Executor> = {
   cropImage: async (data,ctx) => storeImage(ctx.userId,await cropImage(String(data.image_url || ''),Number(data.x_percent ?? 0),Number(data.y_percent ?? 0),Number(data.width_percent ?? 100),Number(data.height_percent ?? 100),ctx.signal,ctx.userId),ctx.runId,ctx.signal),
   extractFrame: async (data,ctx) => storeImage(ctx.userId,await extractFrame(String(data.video_url || ''),data.timestamp as string | number ?? 0,ctx.signal,ctx.userId),ctx.runId,ctx.signal),
   llm: async (data,ctx) => {
-    const model = String(data.model || DEFAULT_MODEL);
+    const model = String(normalizeModel(data.model) || DEFAULT_MODEL);
     const prompt = String(data.user_message || '');
     if(!prompt.trim()) throw new Error('Connect a message before running this node');
-    if(model === 'pollinations-flux') {
+    if(model === IMAGE_MODEL) {
       // Check storage before making a possibly billed generation request.
       cloudinaryConfig();
       const buffer = await generateImage(prompt,Number(data.img_width || 512),Number(data.img_height || 512),ctx.signal);
-      const jpeg = await sharp(buffer,{limitInputPixels:40_000_000}).jpeg().toBuffer();
+      const jpeg = await sharp(buffer,{limitInputPixels:40_000_000}).resize({width:Number(data.img_width || 512),height:Number(data.img_height || 512),fit:'cover'}).jpeg().toBuffer();
       return storeImage(ctx.userId,jpeg,ctx.runId,ctx.signal);
     }
     if(!process.env.GROQ_API_KEY) throw new Error('Text generation is not configured');

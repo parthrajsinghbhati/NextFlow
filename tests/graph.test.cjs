@@ -37,6 +37,11 @@ test('saved retired model IDs migrate to the current catalog',()=>{
  assert.equal(result.nodes[0].data.model,'openai/gpt-oss-20b');assert.equal(result.nodes[1].data.model,'qwen/qwen3.8-27b');
  assert.equal(graphSchema.safeParse({nodes:[node('a','llm',{model:'arbitrary-provider-model'})],edges:[]}).success,false);
 });
+test('saved Pollinations image nodes migrate to the free-plan image model',()=>{
+ const {IMAGE_MODEL}=require('../lib/workflow/models.ts');
+ const result=graphSchema.parse({nodes:[node('image','llm',{model:'pollinations-flux'})],edges:[]});
+ assert.equal(result.nodes[0].data.model,IMAGE_MODEL);assert.equal(IMAGE_MODEL,'cloudflare-flux-schnell');
+});
 test('a text node cannot impersonate an image executor using a model field',()=>{
  const source=node('a','text',{model:'pollinations-flux',text:'/api/assets/someone-else'}),target=node('b');
  assert.equal(canConnect(source,target,'images'),false);

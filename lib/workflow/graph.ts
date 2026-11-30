@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { models, normalizeModel } from './models';
+import { models, normalizeModel, IMAGE_MODEL } from './models';
 
 export const nodeTypes = ['text', 'uploadImage', 'uploadVideo', 'llm', 'cropImage', 'extractFrame'] as const;
 export type NodeType = typeof nodeTypes[number];
@@ -36,12 +36,12 @@ const ports: Record<NodeType, Record<string, PortType>> = {
 };
 export function outputType(node: Pick<GraphNode, 'type' | 'data'>): PortType {
   if (node.type === 'uploadVideo') return 'video';
-  if (['uploadImage', 'cropImage', 'extractFrame'].includes(node.type) || (node.type === 'llm' && node.data.model === 'pollinations-flux')) return 'image';
+  if (['uploadImage', 'cropImage', 'extractFrame'].includes(node.type) || (node.type === 'llm' && normalizeModel(node.data.model) === IMAGE_MODEL)) return 'image';
   return 'text';
 }
 export function canConnect(source: Pick<GraphNode, 'type' | 'data'>, target: Pick<GraphNode, 'type' | 'data'>, handle: string): boolean {
   const input = ports[target.type]?.[handle];
-  if (target.type === 'llm' && target.data.model === 'pollinations-flux' && handle !== 'user_message') return false;
+  if (target.type === 'llm' && normalizeModel(target.data.model) === IMAGE_MODEL && handle !== 'user_message') return false;
   const output = outputType(source);
   return input !== undefined && (input === output || (input === 'number' && output === 'text'));
 }
