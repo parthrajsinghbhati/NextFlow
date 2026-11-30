@@ -28,3 +28,19 @@ test('save queue serializes revisions and survives a failed save',async()=>{
  assert.equal(await first,false);assert.equal(await second,true);assert.deepEqual(order,['first-start','first-end','second']);
  await assert.rejects(queue(async()=>{throw Error('network');}));assert.equal(await queue(async()=>true),true);
 });
+test('late submission responses cannot mutate a newly opened workflow',async()=>{
+ const originalFetch=global.fetch;let resolve;
+ global.fetch=()=>new Promise(r=>{resolve=r;});
+ try{
+  const task=store.getState().runWorkflow('full');
+  store.getState().setWorkflowId(crypto.randomUUID());store.getState().setNodesAndEdges([node('same','new workflow')],[]);
+  resolve(Response.json({runId:'old-run'},{status:202}));await task;
+  assert.equal(store.getState().nodes[0].data.text,'new workflow');assert.equal(store.getState().isRunning,false);assert.equal(store.getState().activeRunId,null);
+ }finally{global.fetch=originalFetch;}
+});
+test('observing an older graph does not apply its outputs to the current draft',async()=>{
+ const originalFetch=global.fetch,workflowId=store.getState().workflowId;
+ global.fetch=async url=>url.endsWith('/events?after=0')?new Response('event: node_done\ndata: '+JSON.stringify({runId:'old',nodeId:'same',status:'success',output:'stale result'})+'\n\nevent: complete\ndata: '+JSON.stringify({runId:'old',status:'completed'})+'\n\n'):Response.json({workflowId,snapshotNodes:[node('same','old configuration')],snapshotEdges:[]});
+ try{await store.getState().resumeRun('old');assert.equal(store.getState().nodes[0].data.output,undefined);assert.equal(store.getState().nodes[0].data.text,'draft');}
+ finally{global.fetch=originalFetch;}
+});

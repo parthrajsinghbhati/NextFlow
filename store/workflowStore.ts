@@ -104,11 +104,20 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
     set({isRunning:true,activeRunId:runId,runError:null,previewRunId:null,previewGraph:null});
     const current=()=>get().workflowId===workflowId&&observation===controller&&!controller.signal.aborted;
     try {
+      const response=await fetch(`/api/runs/${runId}`,{signal:controller.signal,cache:'no-store'});
+      if(!response.ok)throw new Error(await responseError(response));
+      const detail=await response.json();
+      if(!current())return;
+      if(detail.workflowId!==workflowId)throw new Error('This run belongs to another workflow');
+      const original=graphSchema.parse({nodes:detail.snapshotNodes,edges:detail.snapshotEdges});
+      const draft=graphSchema.parse({nodes:get().nodes,edges:get().edges});
+      const applyResults=JSON.stringify(original)===JSON.stringify(draft);
+      if(!applyResults)set({runError:'This run uses an earlier graph. Open its history entry to view the results.'});
       await observeRun(runId,event=>{
         if(!current()||event.data.runId!==runId)return;
         const data=event.data;
-        if(event.event==='node_start')get().setNodeExecutionState(String(data.nodeId),'running');
-        else if(event.event==='node_done')get().setNodeExecutionState(String(data.nodeId),data.status==='error'?'error':'success',typeof data.error==='string'?data.error:undefined,data.output);
+        if(event.event==='node_start'&&applyResults)get().setNodeExecutionState(String(data.nodeId),'running');
+        else if(event.event==='node_done'&&applyResults)get().setNodeExecutionState(String(data.nodeId),data.status==='error'?'error':'success',typeof data.error==='string'?data.error:undefined,data.output);
         else if(event.event==='complete') {
           const failed=data.status!=='completed';
           set({lastRunCompletedAt:Date.now(),runError:failed?String(data.error||`Run ${data.status}`):null,nodes:get().nodes.map(n=>['running','pending'].includes(String(n.data.executionState))?{...n,data:{...n.data,executionState:failed?'error':'idle',error:failed?'Run ended before this node completed':undefined}}:n)});

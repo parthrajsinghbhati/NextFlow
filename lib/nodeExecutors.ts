@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import ffmpeg from 'fluent-ffmpeg';
+import { spawn } from 'node:child_process';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -27,20 +27,27 @@ export async function extractFrame(videoUrl: string, timestamp: string | number,
   try {
     const input = path.join(dir,'input.mp4'), output = path.join(dir,'frame.jpg');
     await fs.writeFile(input,await downloadMedia(videoUrl,'video',signal));
-    const configuredPath = process.env.FFMPEG_PATH;
-    if (configuredPath) ffmpeg.setFfmpegPath(configuredPath);
-    else {
-      ffmpeg.setFfmpegPath(ffmpegInstaller.path);
-    }
+    signal?.throwIfAborted();
+    const binary = process.env.FFMPEG_PATH || ffmpegInstaller.path;
     await new Promise<void>((resolve,reject)=>{
-      const command = ffmpeg(input).inputOptions(['-protocol_whitelist file,pipe']).seekInput(timestampSeconds(timestamp)).frames(1).format('image2').output(output);
-      const abort = () => command.kill('SIGKILL');
-      const timer = setTimeout(abort,30_000);
-      const cleanup = () => {clearTimeout(timer);signal?.removeEventListener('abort',abort);};
-      command.on('end',()=>{cleanup();resolve();}).on('error',()=>{cleanup();reject(new Error('Frame extraction failed or timed out'));});
-      if (signal?.aborted) { cleanup(); reject(new Error('Run cancelled')); return; }
-      command.run(); signal?.addEventListener('abort',abort,{once:true});
-      if (signal?.aborted) abort();
+      // No shell interpolation; container and protocol restrictions also reject playlists.
+      const child = spawn(binary, [
+        '-nostdin', '-hide_banner', '-loglevel', 'error',
+        '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm',
+        '-ss', String(timestampSeconds(timestamp)), '-i', input,
+        '-frames:v', '1', '-f', 'image2', output,
+      ], {stdio:'ignore'});
+      let spawnError: Error | undefined;
+      const abort = () => { child.kill('SIGKILL'); };
+      const timer = setTimeout(abort, 30_000);
+      child.once('error', error => { spawnError = error; });
+      child.once('close', code => {
+        clearTimeout(timer); signal?.removeEventListener('abort', abort);
+        if (spawnError || code !== 0 || signal?.aborted) reject(new Error('Frame extraction failed, was cancelled, or timed out'));
+        else resolve();
+      });
+      signal?.addEventListener('abort', abort, {once:true});
+      if(signal?.aborted)abort();
     });
     return await fs.readFile(output);
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
