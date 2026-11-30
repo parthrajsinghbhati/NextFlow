@@ -3,10 +3,11 @@
 
 import { useUser, useClerk } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Plus, LogOut, Workflow, Clock, Trash2, FileEdit, Search, ChevronDown, Image, Brain, Scissors } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, LogOut, Workflow, Clock, Trash2, FileEdit, Search, ChevronDown, Image, Brain, Scissors, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { responseError } from "@/lib/runClient";
+import { WorkflowLoading } from "@/components/WorkflowLoading";
 
 // ─── Templates (complex workflows) ───────────────────────────────────────────
 const TEMPLATES = [
@@ -80,6 +81,7 @@ export default function Dashboard() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
   const [creating, setCreating] = useState(false);
+  const creationPending = useRef(false);
   const [loading, setLoading]     = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName]   = useState("");
@@ -109,13 +111,17 @@ export default function Dashboard() {
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not load workflows'); }
   };
   const createWorkflow = async (name: string, nodes?: any[], edges?: any[]) => {
-    if (creating) return; setCreating(true);
+    if (creationPending.current) return;
+    creationPending.current = true; setCreating(true);
     try {
       const res = await fetch("/api/workflows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, nodes, edges }) });
       if (!res.ok) throw new Error(await responseError(res));
       const { id } = await res.json();router.push(`/workflow/${id}`);
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not create workflow'); }
-    finally { setCreating(false); }
+      // Keep feedback visible until navigation unmounts this screen.
+    } catch (error) {
+      creationPending.current = false; setCreating(false);
+      toast.error(error instanceof Error ? error.message : 'Could not create workflow');
+    }
   };
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
@@ -146,6 +152,7 @@ export default function Dashboard() {
 
   return (
     <div style={{ minHeight: "100vh", background: "#0a0a0a", color: "white", fontFamily: "Inter, system-ui, sans-serif" }}>
+      {creating && <div className="fixed inset-0 z-50"><WorkflowLoading message="Creating workflow…" /></div>}
 
       {/* ── Hero ── */}
       <div style={{ position: "relative", padding: "40px clamp(16px, 5vw, 64px)", overflow: "hidden", borderBottom: "1px solid #161616" }}>
@@ -161,11 +168,13 @@ export default function Dashboard() {
           </p>
           <button
             onClick={() => createWorkflow("Untitled Workflow")}
+            disabled={creating}
+            aria-busy={creating}
             style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "white", color: "#0a0a0a", border: "none", borderRadius: 999, padding: "12px 28px", fontSize: 14, fontWeight: 700, cursor: "pointer", transition: "opacity 0.15s" }}
             onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.opacity = "0.85"; }}
             onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.opacity = "1"; }}
           >
-            New Workflow <span>→</span>
+            {creating ? <><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Creating…</> : <>New Workflow <span>→</span></>}
           </button>
         </div>
 
@@ -229,7 +238,7 @@ export default function Dashboard() {
           <div>
             <p style={{ fontSize: 13, color: "#444", margin: "0 0 24px" }}>Pre-built workflows with all nodes connected — just add your files and run.</p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))", gap: 18 }}>
-              {TEMPLATES.map(tpl => <TemplateCard key={tpl.id} tpl={tpl} onCreate={createWorkflow} />)}
+              {TEMPLATES.map(tpl => <TemplateCard key={tpl.id} tpl={tpl} onCreate={createWorkflow} creating={creating} />)}
             </div>
           </div>
         )}
@@ -238,6 +247,7 @@ export default function Dashboard() {
         {activeTab === "projects" && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16 }}>
             <button onClick={() => createWorkflow("Untitled Workflow")}
+              disabled={creating} aria-busy={creating}
               style={{ aspectRatio: "4/3", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#111", border: "2px dashed #1f1f1f", borderRadius: 12, cursor: "pointer", color: "#444", transition: "border-color 0.2s, color 0.2s" }}
               onMouseEnter={e => { const el = e.currentTarget as HTMLButtonElement; el.style.borderColor = "rgba(255,255,255,0.2)"; el.style.color = "#ffffff"; }}
               onMouseLeave={e => { const el = e.currentTarget as HTMLButtonElement; el.style.borderColor = "#1f1f1f"; el.style.color = "#444"; }}
@@ -245,7 +255,7 @@ export default function Dashboard() {
               <div style={{ width: 36, height: 36, borderRadius: 9, background: "#1a1a1a", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #2a2a2a" }}>
                 <Plus style={{ width: 18, height: 18 }} />
               </div>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>New Workflow</span>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{creating ? 'Creating…' : 'New Workflow'}</span>
             </button>
 
             {loading && Array(4).fill(0).map((_, i) => <div key={i} style={{ aspectRatio: "4/3", background: "#111", borderRadius: 12, border: "1px solid #1a1a1a" }} />)}
@@ -267,7 +277,7 @@ export default function Dashboard() {
   );
 }
 
-function TemplateCard({ tpl, onCreate }: { tpl: typeof TEMPLATES[0]; onCreate: (name: string, nodes?: any[], edges?: any[]) => void }) {
+function TemplateCard({ tpl, onCreate, creating }: { tpl: typeof TEMPLATES[0]; onCreate: (name: string, nodes?: any[], edges?: any[]) => void; creating: boolean }) {
   const [hover, setHover] = useState(false);
   return (
     <div style={{ background: "#111", border: `1px solid ${hover ? "#2563eb40" : "#1a1a1a"}`, borderRadius: 14, padding: 24, transition: "border-color 0.2s" }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
@@ -285,8 +295,9 @@ function TemplateCard({ tpl, onCreate }: { tpl: typeof TEMPLATES[0]; onCreate: (
         ))}
       </div>
       <button onClick={() => onCreate(tpl.title, tpl.nodes, tpl.edges)}
+        disabled={creating} aria-busy={creating}
         style={{ width: "100%", padding: "11px 0", background: hover ? "#2563eb" : "#1a1a1a", color: hover ? "white" : "#555", border: `1px solid ${hover ? "#2563eb" : "#2a2a2a"}`, borderRadius: 9, fontSize: 14, fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}
-      >Use Template →</button>
+      >{creating ? 'Creating…' : 'Use Template →'}</button>
     </div>
   );
 }

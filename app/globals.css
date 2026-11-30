@@ -201,12 +201,19 @@ html, body {
   background: #f59e0b !important;
   border: 2px solid rgba(20, 20, 43, 0.9) !important;
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: box-shadow 0.15s ease;
+}
+
+.nf-handle::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
 }
 
 .nf-handle:hover {
-  transform: scale(1.3);
-  box-shadow: 0 0 14px rgba(245, 158, 11, 0.8);
+  /* Keep React Flow's positioning transform and the connection anchor unchanged. */
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3), 0 0 14px rgba(245, 158, 11, 0.8);
 }
 
 /* ─── Select / Dropdown ──────────────────────────────────────────────────── */

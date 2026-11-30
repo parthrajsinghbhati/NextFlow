@@ -4,6 +4,7 @@ import {v4 as uuidv4} from 'uuid';
 import {graphSchema,nodeTypes} from '../lib/workflow/graph';
 import {observeRun,responseError} from '../lib/runClient';
 import {executionScope} from '../lib/workflow/engine';
+import {errorMessage} from '../lib/errors';
 import type {AppNode,Snapshot,WorkflowState} from './types';
 
 let observation:AbortController|null=null;
@@ -38,7 +39,8 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   },
   onConnect:(connection)=>{
     if(get().previewRunId||get().isRunning)return;
-    const edges=rfAddEdge(connection,get().edges);
+    // React Flow's default concatenated ID can exceed saved-graph identifier limits.
+    const edges=rfAddEdge({...connection,id:'id' in connection&&typeof connection.id==='string'?connection.id:uuidv4()},get().edges);
     const parsed=graphSchema.safeParse({nodes:get().nodes,edges});
     if(!parsed.success)throw new Error(parsed.error.issues[0].message);
     get().saveSnapshot();set({edges});
@@ -123,7 +125,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
           set({lastRunCompletedAt:Date.now(),runError:failed?String(data.error||`Run ${data.status}`):null,nodes:get().nodes.map(n=>['running','pending'].includes(String(n.data.executionState))?{...n,data:{...n.data,executionState:failed?'error':'idle',error:failed?'Run ended before this node completed':undefined}}:n)});
         }
       },controller.signal);
-    }catch(error){if(current())set({runError:error instanceof Error?error.message:'Progress connection failed'});}
+    }catch(error){if(current())set({runError:errorMessage(error,'Progress connection failed')});}
     finally{if(current()){set({isRunning:false,activeRunId:null});observation=null;}}
   },
   cancelRun:async()=>{
@@ -136,7 +138,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   runWorkflow:async(scope,nodeId)=>{
     if(get().isRunning||get().previewRunId)return;
     const s=get();let snapshot:Snapshot;
-    try{snapshot=graphSchema.parse({nodes:s.nodes,edges:s.edges});}catch(error){set({runError:error instanceof Error?error.message:'Invalid graph'});return;}
+    try{snapshot=graphSchema.parse({nodes:s.nodes,edges:s.edges});}catch(error){set({runError:errorMessage(error,'Invalid graph')});return;}
     const nodeIds=scope==='single'&&nodeId?[nodeId]:scope==='selected'?s.selectedNodes:s.nodes.map(n=>n.id);
     if(!nodeIds.length){set({runError:'Add or select nodes before running'});return;}
     const planned=executionScope(snapshot as Parameters<typeof executionScope>[0],nodeIds);

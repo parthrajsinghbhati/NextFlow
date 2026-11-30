@@ -6,10 +6,11 @@ import {RightSidebar} from '@/components/sidebar/RightSidebar';
 import {WorkflowCanvas} from '@/components/canvas/WorkflowCanvas';
 import {ReactFlowProvider} from '@xyflow/react';
 import {useWorkflowStore} from '@/store/workflowStore';
-import {graphSchema} from '@/lib/workflow/graph';
+import {graphSchema,draftGraphSchema} from '@/lib/workflow/graph';
+import {errorMessage} from '@/lib/errors';
 import {responseError} from '@/lib/runClient';
 import {createSaveQueue} from '@/lib/drafts';
-import {Loader2} from 'lucide-react';
+import {WorkflowLoading} from '@/components/WorkflowLoading';
 import {WorkflowHeader} from './WorkflowHeader';
 import {useRouter,useParams} from 'next/navigation';
 import {useClerk} from '@clerk/nextjs';
@@ -26,9 +27,13 @@ export default function WorkflowPage() {
   const router=useRouter(),params=useParams(),workflowId=params.id as string;
   const {signOut}=useClerk();
   const payload=useMemo(()=>{
-    const graph=graphSchema.safeParse({nodes,edges});
+    const graph=draftGraphSchema.safeParse({nodes,edges});
     return graph.success?JSON.stringify({name:workflowName,...graph.data}):null;
   },[nodes,edges,workflowName]);
+  const validationError=useMemo(()=>{
+    const graph=graphSchema.safeParse({nodes,edges});
+    return graph.success?null:errorMessage(graph.error,'Invalid workflow');
+  },[nodes,edges]);
   const dirty=loadedId===workflowId&&(payload===null||payload!==savedPayload);
   const ready=useRef(false);
   useEffect(()=>{ready.current=!loading&&loadedId===workflowId;},[loading,loadedId,workflowId]);
@@ -47,13 +52,13 @@ export default function WorkflowPage() {
         const response=await fetch(`/api/workflows/${workflowId}`,{signal:controller.signal,cache:'no-store'});
         if(!response.ok)throw new Error(await responseError(response));
         const data=await response.json();if(disposed)return;
-        const graph=graphSchema.parse({nodes:data.nodes||[],edges:data.edges||[]});
+        const graph=draftGraphSchema.parse({nodes:data.nodes||[],edges:data.edges||[]});
         store.setNodesAndEdges(graph.nodes,graph.edges);setWorkflowName(data.name);revision.current=data.revision;
         setSavedPayload(JSON.stringify({name:data.name,...graph}));setLoadedId(workflowId);setLoading(false);
         // Reconnect after reload, including jobs started in another browser tab.
         const history=await fetch(`/api/history?workflowId=${workflowId}`,{signal:controller.signal});
         if(history.ok&&!disposed){const {items}=await history.json();const active=items.find((r:{status:string})=>['pending','running'].includes(r.status));if(active&&!disposed)void useWorkflowStore.getState().resumeRun(active.id);}
-      }catch(error){if(!disposed){toast.error(error instanceof Error?error.message:'Failed to load workflow');router.push('/');}}
+      }catch(error){if(!disposed){toast.error(errorMessage(error,'Failed to load workflow'));router.push('/');}}
     };
     void load();return()=>{disposed=true;controller.abort();};
   },[workflowId,router]);
@@ -71,14 +76,14 @@ export default function WorkflowPage() {
         const data=await response.json();
         if(useWorkflowStore.getState().workflowId!==workflowId)return false;
         failedPayload.current=null;revision.current=data.revision;setSavedPayload(submitted);setLastSaved(new Date());return true;
-      }catch(error){failedPayload.current=submitted;toast.error(error instanceof Error?error.message:'Save failed');return false;}
+      }catch(error){failedPayload.current=submitted;toast.error(errorMessage(error,'Save failed'));return false;}
       finally{if(useWorkflowStore.getState().workflowId===workflowId)setIsSaving(false);}
   }),[workflowId]);
 
   useEffect(()=>{
-    if(!dirty||!payload||isSaving||isRunning||failedPayload.current===payload)return;
+    if(!dirty||!payload||validationError||isSaving||isRunning||failedPayload.current===payload)return;
     const timer=setTimeout(()=>{void handleSave();},1500);return()=>clearTimeout(timer);
-  },[dirty,payload,isSaving,isRunning,handleSave]);
+  },[dirty,payload,validationError,isSaving,isRunning,handleSave]);
   useEffect(()=>{
     const beforeUnload=(event:BeforeUnloadEvent)=>{if(dirty){event.preventDefault();event.returnValue='';}};
     window.addEventListener('beforeunload',beforeUnload);return()=>window.removeEventListener('beforeunload',beforeUnload);
@@ -92,11 +97,7 @@ export default function WorkflowPage() {
     catch(error){toast.error(error instanceof Error?error.message:'Delete failed');}
   },[workflowId,router]);
   if (loading || loadedId !== workflowId) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-[#0a0a0a] text-gray-400">
-        <Loader2 className="w-8 h-8 animate-spin text-[#ca8a04]" />
-      </div>
-    );
+    return <WorkflowLoading />;
   }
 
   return (
@@ -121,7 +122,7 @@ export default function WorkflowPage() {
         />
 
 
-        {runError && <div role="alert" className="px-4 py-2 text-sm text-red-300 bg-red-950">{runError}</div>}
+        {(validationError||runError) && <div role="alert" className="px-4 py-2 text-sm text-red-300 bg-red-950">{validationError?`Fix this workflow before saving or running: ${validationError}`:runError}</div>}
         <div className="flex flex-1 overflow-hidden relative">
           <LeftSidebar />
           <WorkflowCanvas workflowName={workflowName} isRunning={isRunning} />

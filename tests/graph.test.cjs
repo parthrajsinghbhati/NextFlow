@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { graphSchema, planGraph, canConnect, runSchema } = require('../lib/workflow/graph.ts');
+const { draftGraphSchema } = require('../lib/workflow/graph.ts');
 const node = (id, type='llm', data={}) => ({id,type,data,position:{x:0,y:0}});
 const edge = (id,source,target,targetHandle='user_message') => ({id,source,target,targetHandle});
 test('rejects cycles, dangling edges, duplicate IDs and scalar fan-in', () => {
@@ -38,4 +39,19 @@ test('saved retired model IDs migrate to the current catalog',()=>{
 test('a text node cannot impersonate an image executor using a model field',()=>{
  const source=node('a','text',{model:'pollinations-flux',text:'/api/assets/someone-else'}),target=node('b');
  assert.equal(canConnect(source,target,'images'),false);
+});
+test('legacy generated connection IDs remain readable and saveable without relaxing node limits',()=>{
+ const source='text-'+crypto.randomUUID(),target='llm-'+crypto.randomUUID();
+ const id=`xy-edge__${source}output-${target}user_message`;
+ assert.ok(id.length>100);
+ const graph={nodes:[node(source,'text'),node(target)],edges:[{...edge(id,source,target),sourceHandle:'output'}]};
+ assert.equal(graphSchema.parse(graph).edges[0].id,id);
+ assert.equal(graphSchema.safeParse({...graph,edges:[{...graph.edges[0],id:'x'.repeat(513)}]}).success,false);
+ assert.equal(graphSchema.safeParse({nodes:[node('x'.repeat(101))],edges:[]}).success,false);
+});
+test('invalid stored connections can open for repair but cannot pass save or run validation',()=>{
+ const graph={nodes:[node('text','text'),node('llm')],edges:[edge('bad','text','llm','images')]};
+ assert.equal(draftGraphSchema.parse(graph).edges[0].id,'bad');
+ const result=graphSchema.safeParse(graph);assert.equal(result.success,false);
+ assert.match(result.error.issues[0].message,/text output.*images/);
 });

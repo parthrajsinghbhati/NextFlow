@@ -20,7 +20,8 @@ export const nodeSchema = z.object({
   data: dataSchema,
 });
 export const edgeSchema = z.object({
-  id: z.string().min(1).max(100), source: z.string().min(1).max(100), target: z.string().min(1).max(100),
+  // Older React Flow IDs concatenate both node IDs and handles; preserve those drafts.
+  id: z.string().min(1).max(512), source: z.string().min(1).max(100), target: z.string().min(1).max(100),
   sourceHandle: z.string().max(100).nullish(), targetHandle: z.string().min(1).max(100),
 });
 export type GraphNode = z.infer<typeof nodeSchema>;
@@ -56,7 +57,7 @@ export function planGraph(graph: Graph): GraphNode[][] {
     edgeIds.add(edge.id);
     const source = byId.get(edge.source), target = byId.get(edge.target);
     if (!source || !target) throw new Error('Every edge must reference existing nodes');
-    if (!canConnect(source, target, edge.targetHandle)) throw new Error('Incompatible connection');
+    if (!canConnect(source, target, edge.targetHandle)) throw new Error(`The ${outputType(source)} output cannot connect to ${edge.targetHandle.replaceAll('_',' ')} on ${target.type}. Choose a matching input or remove this connection.`);
     if (edge.sourceHandle && !['output', source.type === 'uploadVideo' ? 'video_url' : 'output'].includes(edge.sourceHandle)) throw new Error('Unknown output handle');
     const key = `${edge.target}:${edge.targetHandle}`;
     if (edge.targetHandle !== 'images' && scalarPorts.has(key)) throw new Error('Only one connection is allowed per input');
@@ -79,7 +80,9 @@ export function planGraph(graph: Graph): GraphNode[][] {
   if (visited !== graph.nodes.length) throw new Error('Workflow must not contain a cycle');
   return levels;
 }
-export const graphSchema = z.object({ nodes: z.array(nodeSchema).max(100), edges: z.array(edgeSchema).max(300) }).superRefine((graph, ctx) => {
+/** Structural parsing lets an existing invalid draft open for repair. Saves/runs stay strict. */
+export const draftGraphSchema = z.object({ nodes: z.array(nodeSchema).max(100), edges: z.array(edgeSchema).max(300) });
+export const graphSchema = draftGraphSchema.superRefine((graph, ctx) => {
   try { planGraph(graph); } catch (error) { ctx.addIssue({ code: 'custom', message: (error as Error).message }); }
 });
 export const runSchema = z.object({
