@@ -17,6 +17,7 @@ export async function cropImage(imageUrl: string, x: number, y: number, width: n
   return image.extract({left,top,width:Math.min(meta.width-left,Math.max(1,Math.floor(meta.width*width/100))),height:Math.min(meta.height-top,Math.max(1,Math.floor(meta.height*height/100)))}).jpeg().toBuffer();
 }
 export function timestampSeconds(timestamp: string | number) {
+  if (typeof timestamp === 'string' && !/^\d+(?::[0-5]\d){0,2}(?:\.\d+)?$/.test(timestamp)) throw new Error('Invalid timestamp');
   const value = typeof timestamp === 'number' ? timestamp : timestamp.split(':').reduce((sum,part)=>sum*60+Number(part),0);
   if (!Number.isFinite(value) || value < 0 || value > 86_400) throw new Error('Invalid timestamp');
   return value;
@@ -41,6 +42,6 @@ export async function extractFrame(videoUrl: string, timestamp: string | number,
       command.run(); signal?.addEventListener('abort',abort,{once:true});
       if (signal?.aborted) abort();
     });
-    return fs.readFile(output);
+    return await fs.readFile(output);
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
 }

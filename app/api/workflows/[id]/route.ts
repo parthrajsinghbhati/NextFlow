@@ -38,8 +38,11 @@ export async function DELETE(_req:Request,{params}:Context) {
  const {userId}=await auth();if(!userId)return new Response('Unauthorized',{status:401});
  try {
   const {id}=await params;
-  const deleted=await prisma.workflow.deleteMany({where:{id,user:{clerkId:userId}}});
-  if(!deleted.count)throw new HttpError(404,'Workflow not found');
+  const deleted=await prisma.workflow.deleteMany({where:{id,user:{clerkId:userId},runs:{none:{status:{in:['pending','running']}}}}});
+  if(!deleted.count){
+    const existing=await prisma.workflow.findFirst({where:{id,user:{clerkId:userId}},select:{id:true}});
+    throw new HttpError(existing?409:404,existing?'Cancel active runs before deleting this workflow':'Workflow not found');
+  }
   return new Response(null,{status:204});
  }catch(error){return apiError(error);}
 }

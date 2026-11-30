@@ -12,3 +12,9 @@ test('authorization failures do not retry indefinitely',async()=>{
 test('supports multiline event data and ignores heartbeats',()=>{
  assert.equal(parseEvent(': heartbeat'),null);assert.deepEqual(parseEvent('event: complete\ndata: {\ndata: "status":"failed"}').data,{status:'failed'});
 });
+test('cancelling observation releases a stalled stream',async()=>{
+ const controller=new AbortController();let cancelled=false;
+ const stream=new ReadableStream({cancel(){cancelled=true;}});
+ const observation=observeRun('run',()=>{},controller.signal,async()=>new Response(stream));
+ setTimeout(()=>controller.abort(),10);await observation;assert.equal(cancelled,true);
+});

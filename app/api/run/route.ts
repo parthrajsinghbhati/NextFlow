@@ -20,6 +20,7 @@ export async function POST(req: Request) {
     const run = await serializable(async tx=>{
       const duplicate = await tx.workflowRun.findUnique({where:{workflowId_idempotencyKey:{workflowId:workflow.id,idempotencyKey:body.idempotencyKey}}});
       if(duplicate) return duplicate;
+      if(await tx.workflowRun.count({where:{workflowId:workflow.id,status:{in:['pending','running']}}})) throw new HttpError(409,'This workflow already has an active run. Reopen it to reconnect.');
       const active = await tx.workflowRun.count({where:{workflow:{userId:workflow.userId},status:{in:['pending','running']}}});
       if(active>=2) throw new HttpError(429,'At most two workflows may be queued or running');
       const count = await tx.workflowRun.count({where:{workflowId:workflow.id}});

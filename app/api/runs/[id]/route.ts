@@ -11,7 +11,7 @@ export async function GET(_req: Request,{params}:Context) {
     return Response.json(run,{headers:{'Cache-Control':'private, no-store'}});
   } catch(error){return apiError(error);}
 }
-export async function DELETE(_req:Request,{params}:Context) {
+export async function PATCH(_req:Request,{params}:Context) {
   const {userId}=await auth(); if(!userId) return new Response('Unauthorized',{status:401});
   try {
     const {id}=await params;
@@ -21,8 +21,21 @@ export async function DELETE(_req:Request,{params}:Context) {
       const cancelled=await tx.workflowRun.updateMany({where:{id,status:'pending'},data:{status:'cancelled',cancelRequested:true,completedAt:new Date()}});
       if(cancelled.count) await tx.runEvent.create({data:{runId:id,event:'complete',payload:{runId:id,status:'cancelled'}}});
       else if(run.status==='running') await tx.workflowRun.updateMany({where:{id,status:'running'},data:{cancelRequested:true}});
-      else await tx.workflowRun.deleteMany({where:{id,status:{in:['completed','failed','cancelled']}}});
+      // Repeated cancellation of a terminal run is a harmless no-op.
     });
     return new Response(null,{status:204});
   } catch(error){return apiError(error);}
+}
+
+export async function DELETE(_req:Request,{params}:Context) {
+  const {userId}=await auth();if(!userId)return new Response('Unauthorized',{status:401});
+  try {
+    const {id}=await params;
+    const deleted=await prisma.workflowRun.deleteMany({where:{id,workflow:{user:{clerkId:userId}},status:{in:['completed','failed','cancelled']}}});
+    if(!deleted.count){
+      const existing=await prisma.workflowRun.findFirst({where:{id,workflow:{user:{clerkId:userId}}},select:{id:true}});
+      throw new HttpError(existing?409:404,existing?'Cancel the active run before deleting it':'Run not found');
+    }
+    return new Response(null,{status:204});
+  }catch(error){return apiError(error);}
 }

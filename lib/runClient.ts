@@ -26,6 +26,7 @@ export async function observeRun(runId:string,onEvent:(event:RunEvent)=>void,sig
   let cursor=0,failures=0;
   while(!signal.aborted) {
     let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
+    const abortReader=()=>{void reader?.cancel().catch(()=>undefined);};
     try {
       const response=await fetcher(`/api/runs/${runId}/events?after=${cursor}`,{signal,cache:'no-store'});
       if(!response.ok) {
@@ -34,7 +35,9 @@ export async function observeRun(runId:string,onEvent:(event:RunEvent)=>void,sig
         throw new Error(error);
       }
       if(!response.body)throw new Error('Progress stream is unavailable');
-      reader=response.body.getReader();const decoder=new TextDecoder();let buffer='',terminal=false;
+      reader=response.body.getReader();signal.addEventListener('abort',abortReader,{once:true});
+      if(signal.aborted)abortReader();
+      const decoder=new TextDecoder();let buffer='',terminal=false;
       while(!signal.aborted) {
         const {done,value}=await reader.read();if(done)break;
         buffer+=decoder.decode(value,{stream:true}).replace(/\r\n/g,'\n');
@@ -55,7 +58,9 @@ export async function observeRun(runId:string,onEvent:(event:RunEvent)=>void,sig
       if(signal.aborted)return;
       if(error instanceof RunStreamError)throw error;
       if(++failures>=5)throw new Error('Progress connection lost. Reload to reconnect; the run continues in the background.');
-    }finally{reader?.releaseLock();}
-    await wait(Math.min(5000,500*Math.max(1,failures)),signal);
+    }finally{signal.removeEventListener('abort',abortReader);reader?.releaseLock();}
+    if(signal.aborted)return;
+    try { await wait(Math.min(5000,500*Math.max(1,failures)),signal); }
+    catch(error) { if(!signal.aborted)throw error; }
   }
 }

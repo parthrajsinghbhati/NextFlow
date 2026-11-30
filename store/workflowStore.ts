@@ -3,6 +3,7 @@ import {applyNodeChanges,applyEdgeChanges,addEdge as rfAddEdge,type Edge} from '
 import {v4 as uuidv4} from 'uuid';
 import {graphSchema,nodeTypes} from '../lib/workflow/graph';
 import {observeRun,responseError} from '../lib/runClient';
+import {executionScope} from '../lib/workflow/engine';
 import type {AppNode,Snapshot,WorkflowState} from './types';
 
 let observation:AbortController|null=null;
@@ -111,7 +112,6 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
         else if(event.event==='complete') {
           const failed=data.status!=='completed';
           set({lastRunCompletedAt:Date.now(),runError:failed?String(data.error||`Run ${data.status}`):null,nodes:get().nodes.map(n=>['running','pending'].includes(String(n.data.executionState))?{...n,data:{...n.data,executionState:failed?'error':'idle',error:failed?'Run ended before this node completed':undefined}}:n)});
-          if(typeof sessionStorage!=='undefined')sessionStorage.removeItem(`nextflow-run:${workflowId}`);
         }
       },controller.signal);
     }catch(error){if(current())set({runError:error instanceof Error?error.message:'Progress connection failed'});}
@@ -119,8 +119,10 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   },
   cancelRun:async()=>{
     const id=get().activeRunId;if(!id)return;
-    const response=await fetch(`/api/runs/${id}`,{method:'DELETE'});
-    if(!response.ok)set({runError:await responseError(response)});
+    try {
+      const response=await fetch(`/api/runs/${id}`,{method:'PATCH'});
+      if(!response.ok)throw new Error(await responseError(response));
+    }catch(error){set({runError:error instanceof Error?error.message:'Could not cancel run'});}
   },
   runWorkflow:async(scope,nodeId)=>{
     if(get().isRunning||get().previewRunId)return;
@@ -128,15 +130,15 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
     try{snapshot=graphSchema.parse({nodes:s.nodes,edges:s.edges});}catch(error){set({runError:error instanceof Error?error.message:'Invalid graph'});return;}
     const nodeIds=scope==='single'&&nodeId?[nodeId]:scope==='selected'?s.selectedNodes:s.nodes.map(n=>n.id);
     if(!nodeIds.length){set({runError:'Add or select nodes before running'});return;}
-    set({isRunning:true,runError:null});
+    const planned=executionScope(snapshot as Parameters<typeof executionScope>[0],nodeIds);
+    set({isRunning:true,runError:null,nodes:s.nodes.map(n=>planned.has(n.id)?{...n,data:{...n.data,executionState:'pending',error:undefined,output:undefined}}:n)});
     const workflowId=s.workflowId,token=++submission;
     try{
       const response=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...snapshot,workflowId,scope,nodeIds,idempotencyKey:uuidv4()})});
       if(!response.ok)throw new Error(await responseError(response));
       const {runId}=await response.json();
       if(get().workflowId!==workflowId||submission!==token)return;
-      if(typeof sessionStorage!=='undefined')sessionStorage.setItem(`nextflow-run:${workflowId}`,runId);
       set({isRunning:false});await get().resumeRun(runId);
-    }catch(error){if(get().workflowId===workflowId&&submission===token)set({isRunning:false,runError:error instanceof Error?error.message:'Run failed'});}
+    }catch(error){if(get().workflowId===workflowId&&submission===token)set({isRunning:false,runError:error instanceof Error?error.message:'Run failed',nodes:get().nodes.map(n=>n.data.executionState==='pending'?{...n,data:{...n.data,executionState:'error',error:'Run could not be submitted'}}:n)});}
   },
 }));
