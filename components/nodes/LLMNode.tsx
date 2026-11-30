@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
 import { useWorkflowStore } from '@/store/workflowStore';
+import { DEFAULT_MODEL, modelCatalog, normalizeModel } from '@/lib/workflow/models';
 import { X, Brain, Play, Loader2, CheckCircle, AlertCircle, Sparkles, Download } from 'lucide-react';
 
 const IMAGE_GEN_MODEL = 'pollinations-flux';
@@ -12,7 +13,7 @@ const SIZE_OPTIONS = [
   { label: '768 × 512',   w: 768,  h: 512  },
   { label: '512 × 768',   w: 512,  h: 768  },
   { label: '1024 × 576',  w: 1024, h: 576  },
-  { label: '1024 × 1024', w: 1024, h: 1024 },
+  { label: '768 × 768', w: 768, h: 768 },
 ];
 
 export function LLMNode({ id, data }: NodeProps) {
@@ -21,7 +22,7 @@ export function LLMNode({ id, data }: NodeProps) {
   const runWorkflow = useWorkflowStore(s => s.runWorkflow);
   const outputRef = useRef<HTMLDivElement>(null);
 
-  const model          = (data.model as string) || 'llama-3.1-8b-instant';
+  const model          = String(normalizeModel(data.model) || DEFAULT_MODEL);
   const isImageGen     = model === IMAGE_GEN_MODEL;
   const executionState = data.executionState as string;
   const isPending = executionState === 'pending';
@@ -121,21 +122,11 @@ export function LLMNode({ id, data }: NodeProps) {
         aria-label="Node setting" className="nf-select"
         style={{ marginBottom: '8px' }}
       >
-        <optgroup label="Fast (Text)">
-          <option value="llama-3.1-8b-instant">Llama 3.1 8B — Fast</option>
-          <option value="llama3-8b-8192">Llama 3 8B</option>
-        </optgroup>
-        <optgroup label="Smart (Text)">
-          <option value="llama-3.3-70b-versatile">Llama 3.3 70B — Best</option>
-          <option value="llama3-70b-8192">Llama 3 70B</option>
-          <option value="gemma2-9b-it">Gemma 2 9B</option>
-        </optgroup>
-        <optgroup label="Vision (Image + Text)">
-          <option value="meta-llama/llama-4-scout-17b-16e-instruct">Llama 4 Scout 17B</option>
-        </optgroup>
-        <optgroup label="Image Generation">
-          <option value={IMAGE_GEN_MODEL}>FLUX</option>
-        </optgroup>
+        {['Text', 'Vision', 'Image generation'].map(group => (
+          <optgroup key={group} label={group}>
+            {modelCatalog.filter(model => model.group === group).map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+          </optgroup>
+        ))}
       </select>
 
       {/* Size picker (image gen only) */}

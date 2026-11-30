@@ -30,3 +30,8 @@ test('run validation rejects fallback IDs, unknown nodes and oversized graphs', 
   assert.equal(runSchema.safeParse({...body,workflowId:crypto.randomUUID(),nodeIds:['missing']}).success,false);
   assert.equal(graphSchema.safeParse({nodes:Array.from({length:101},(_,i)=>node(String(i))),edges:[]}).success,false);
 });
+test('saved retired model IDs migrate to the current catalog',()=>{
+ const result=graphSchema.parse({nodes:[node('a','llm',{model:'llama3-8b-8192'}),node('b','llm',{model:'meta-llama/llama-4-scout-17b-16e-instruct'})],edges:[]});
+ assert.equal(result.nodes[0].data.model,'openai/gpt-oss-20b');assert.equal(result.nodes[1].data.model,'qwen/qwen3.8-27b');
+ assert.equal(graphSchema.safeParse({nodes:[node('a','llm',{model:'arbitrary-provider-model'})],edges:[]}).success,false);
+});

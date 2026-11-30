@@ -20,9 +20,9 @@ const TEMPLATES = [
       { id: "n-vid",    type: "uploadVideo",    data: { executionState: "idle" },                                                                                  position: { x: 40,  y: 260 } },
       { id: "n-frame",  type: "extractFrame",   data: { timestamp: "0:03", executionState: "idle" },                                                               position: { x: 360, y: 260 } },
       { id: "n-sys",    type: "text",           data: { text: "You are a visual content analyst. Analyze the provided image and video frame in detail.", executionState: "idle" }, position: { x: 40, y: 480 } },
-      { id: "n-llm1",   type: "llm",            data: { model: "meta-llama/llama-4-scout-17b-16e-instruct", system_prompt: "You are a visual content analyst.", user_message: "Describe the connected images in detail.", executionState: "idle" }, position: { x: 680, y: 160 } },
+      { id: "n-llm1",   type: "llm",            data: { model: "qwen/qwen3.8-27b", system_prompt: "You are a visual content analyst.", user_message: "Describe the connected images in detail.", executionState: "idle" }, position: { x: 680, y: 160 } },
       { id: "n-task",   type: "text",           data: { text: "Write an engaging LinkedIn post based on the visual analysis above. Include relevant hashtags.", executionState: "idle" }, position: { x: 680, y: 440 } },
-      { id: "n-llm2",   type: "llm",            data: { model: "llama-3.3-70b-versatile", system_prompt: "You are a LinkedIn content expert. Write viral, engaging posts.", executionState: "idle" }, position: { x: 1020, y: 280 } },
+      { id: "n-llm2",   type: "llm",            data: { model: "openai/gpt-oss-120b", system_prompt: "You are a LinkedIn content expert. Write viral, engaging posts.", executionState: "idle" }, position: { x: 1020, y: 280 } },
     ],
     edges: [
       { id: "e1", source: "n-img",   target: "n-llm1",  sourceHandle: "output", targetHandle: "images"       },
@@ -41,9 +41,9 @@ const TEMPLATES = [
     nodes: [
       { id: "t-img",   type: "uploadImage", data: { executionState: "idle" },                                                                                   position: { x: 40,  y: 80  } },
       { id: "t-sys",   type: "text",        data: { text: "You are an expert at writing viral Twitter/X content. Analyze the provided image deeply.", executionState: "idle" }, position: { x: 40,  y: 280 } },
-      { id: "t-llm1",  type: "llm",         data: { model: "meta-llama/llama-4-scout-17b-16e-instruct", system_prompt: "You are a Twitter content strategist.", user_message: "Analyze the connected image for a Twitter thread.", executionState: "idle" }, position: { x: 400, y: 160 } },
+      { id: "t-llm1",  type: "llm",         data: { model: "qwen/qwen3.8-27b", system_prompt: "You are a Twitter content strategist.", user_message: "Analyze the connected image for a Twitter thread.", executionState: "idle" }, position: { x: 400, y: 160 } },
       { id: "t-task",  type: "text",        data: { text: "Write a 5-tweet thread based on the analysis. Start with a hook, end with a CTA. Number each tweet.", executionState: "idle" }, position: { x: 400, y: 400 } },
-      { id: "t-llm2",  type: "llm",         data: { model: "llama-3.3-70b-versatile", system_prompt: "You are a Twitter growth expert. Polish the thread to make it viral.", executionState: "idle" }, position: { x: 760, y: 270 } },
+      { id: "t-llm2",  type: "llm",         data: { model: "openai/gpt-oss-120b", system_prompt: "You are a Twitter growth expert. Polish the thread to make it viral.", executionState: "idle" }, position: { x: 760, y: 270 } },
     ],
     edges: [
       { id: "e1", source: "t-img",  target: "t-llm1", sourceHandle: "output", targetHandle: "images"        },

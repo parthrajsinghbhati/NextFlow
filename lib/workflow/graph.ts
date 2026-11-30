@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { models, normalizeModel } from './models';
 
 export const nodeTypes = ['text', 'uploadImage', 'uploadVideo', 'llm', 'cropImage', 'extractFrame'] as const;
 export type NodeType = typeof nodeTypes[number];
@@ -6,10 +7,9 @@ export type PortType = 'text' | 'image' | 'video' | 'number';
 const text = z.string().max(32_000);
 const media = z.string().max(2_048);
 const percent = z.coerce.number().finite().min(0).max(100);
-export const models = ['llama-3.1-8b-instant', 'llama3-8b-8192', 'llama-3.3-70b-versatile', 'llama3-70b-8192', 'gemma2-9b-it', 'meta-llama/llama-4-scout-17b-16e-instruct', 'pollinations-flux'] as const;
 const dataSchema = z.object({
   text: text.optional(), image_url: media.optional(), video_url: media.optional(),
-  model: z.enum(models).optional(), system_prompt: text.optional(), user_message: text.optional(),
+  model: z.preprocess(normalizeModel,z.enum(models)).optional(), system_prompt: text.optional(), user_message: text.optional(),
   timestamp: z.union([z.number().finite().min(0).max(86_400), z.string().max(12).regex(/^\d+(?::[0-5]\d){0,2}(?:\.\d+)?$/)]).optional(),
   x_percent: percent.optional(), y_percent: percent.optional(), width_percent: percent.optional(), height_percent: percent.optional(),
   img_width: z.number().int().min(256).max(1024).optional(), img_height: z.number().int().min(256).max(1024).optional(),
