@@ -1,7 +1,8 @@
 import sharp from 'sharp';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cropImage, extractFrame } from '../nodeExecutors';
-import { downloadMedia, MAX_IMAGE_BYTES, readBounded, storeImage } from '../media';
+import { cloudinaryConfig, downloadMedia, readBounded, storeImage } from '../media';
+import { generateImage } from './imageProvider';
 import type { GraphNode, NodeType } from './graph';
 import { DEFAULT_MODEL, VISION_MODEL, MAX_VISION_IMAGES } from './models';
 
@@ -24,10 +25,9 @@ const executors: Record<NodeType,Executor> = {
     const prompt = String(data.user_message || '');
     if(!prompt.trim()) throw new Error('Connect a message before running this node');
     if(model === 'pollinations-flux') {
-      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${Number(data.img_width || 512)}&height=${Number(data.img_height || 512)}&seed=${Date.now()}`;
-      const response = await providerFetch(url,{},ctx.signal);
-      if(response.status === 402) { await response.body?.cancel(); throw new Error('Image provider limit reached. Wait at least 45 seconds before retrying.'); }
-      const buffer = await readBounded(response,MAX_IMAGE_BYTES);
+      // Check storage before making a possibly billed generation request.
+      cloudinaryConfig();
+      const buffer = await generateImage(prompt,Number(data.img_width || 512),Number(data.img_height || 512),ctx.signal);
       const jpeg = await sharp(buffer,{limitInputPixels:40_000_000}).jpeg().toBuffer();
       return storeImage(ctx.userId,jpeg,ctx.runId,ctx.signal);
     }

@@ -20,6 +20,7 @@ Fill in `.env`:
 | `DATABASE_URL` | PostgreSQL connection used by the app |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Authentication |
 | `GROQ_API_KEY` | Text and vision generation |
+| `POLLINATIONS_API_KEY` | Server-only Pollinations `sk_` secret key for Flux image generation |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed uploads, upload verification, and generated image storage |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | Verify account-deletion webhooks |
 | `CRON_SECRET` | Authenticate daily media cleanup; use a random secret of at least 32 characters |
@@ -113,7 +114,7 @@ The Google Font requires network access during builds. Media processing needs th
 | Workflow creation | 30 per user per hour; 1,000 workflows per user |
 | Saves | 120 per user per minute |
 
-These are application defaults, not provider guarantees. Groq options use GPT OSS 20B/120B and Qwen 3.8 27B (vision preview), checked against [supported models](https://console.groq.com/docs/models) on 2026-11-30. Legacy Llama/Gemma model IDs are mapped to current replacements when validating a graph; review the selected model and its pricing before running migrated workflows. Provider availability and image-service access can change; configure and verify providers before relying on them. The [Pollinations Classic endpoint](https://github.com/pollinations/pollinations/blob/master/APIDOCS.md) is best effort, chooses its image model, adds a logo, limits area to 768 × 768 pixels, and limits a shared IP to one image at least 45 seconds apart. Image generation surfaces provider limit failures; it does not bypass those limits. The internal legacy model key `pollinations-flux` remains for saved-graph compatibility.
+These are application defaults, not provider guarantees. Groq options use GPT OSS 20B/120B and Qwen 3.8 27B (vision preview), checked against [supported models](https://console.groq.com/docs/models) on 2026-11-30. Legacy Llama/Gemma model IDs are mapped to current replacements when validating a graph; review the selected model and its pricing before running migrated workflows. Provider availability and image-service access can change; configure and verify providers before relying on them. [Pollinations image generation](https://gen.pollinations.ai/docs) uses the authenticated `gen.pollinations.ai/image/` endpoint with the `flux` model alias. Configure a server-only `POLLINATIONS_API_KEY` (`sk_`) and Cloudinary storage before using it. Provider balance, model permissions, and rate limits apply; errors distinguish these cases. Image generation requests are not automatically replayed. The internal legacy model key `pollinations-flux` remains for saved-graph compatibility.
 
 ## Checks
 
