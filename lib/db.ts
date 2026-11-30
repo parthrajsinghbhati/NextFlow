@@ -3,7 +3,9 @@ import { prisma } from './prisma';
 import { HttpError } from './http';
 
 export async function provisionUser(clerkId: string) {
-  return prisma.user.upsert({ where: { clerkId }, update: {}, create: { clerkId } });
+  const user = await prisma.user.upsert({ where: { clerkId }, update: {}, create: { clerkId } });
+  if(user.deletedAt)throw new HttpError(403,'Account is no longer active');
+  return user;
 }
 export async function serializable<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {

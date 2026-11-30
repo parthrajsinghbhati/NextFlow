@@ -7,20 +7,6 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: nextflow
-          POSTGRES_PASSWORD: test-only
-          POSTGRES_DB: nextflow_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U nextflow -d nextflow_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       DATABASE_URL: postgresql://nextflow:test-only@localhost:5432/nextflow_test
       NEXTFLOW_TEST_DATABASE_URL: postgresql://nextflow:test-only@localhost:5432/nextflow_test
@@ -32,10 +18,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Start native PostgreSQL for disposable integration tests
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE nextflow LOGIN PASSWORD 'test-only';"
+          sudo -u postgres createdb -O nextflow nextflow_test
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run db:migrate
       - run: npm run test:integration
-      - run: npm run build:worker
       - run: npm run build

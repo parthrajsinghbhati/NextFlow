@@ -28,6 +28,7 @@ model User {
   id        String     @id @default(uuid())
   clerkId   String     @unique
   email     String?    @unique
+  deletedAt DateTime?
   workflows Workflow[]
   assets    Asset[]
   createdAt DateTime   @default(now())
@@ -44,6 +45,7 @@ model Workflow {
   edges     Json?
   thumbnail String?
   runs      WorkflowRun[]
+  assetReferences AssetReference[]
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 
@@ -58,6 +60,7 @@ model WorkflowRun {
   status           RunStatus       @default(pending)
   executions       NodeExecution[]
   events           RunEvent[]
+  assetReferences  AssetReference[]
   snapshotNodes    Json?
   snapshotEdges    Json?
   nodeIds          Json?
@@ -109,16 +112,44 @@ model RunEvent {
 }
 
 model Asset {
-  id          String   @id @default(uuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id])
-  publicId    String   @unique
-  url         String   @unique
-  kind        String
-  bytes       Int
-  createdAt   DateTime @default(now())
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id])
+  publicId         String   @unique
+  url              String   @unique
+  legacyUrl        String?  @unique
+  kind             String
+  format           String   @default("")
+  deliveryType     String   @default("authenticated")
+  status           String   @default("pending")
+  bytes            Int      @default(0)
+  uploadExpiresAt  DateTime
+  retainUntil      DateTime
+  cleanupOwner     String?
+  cleanupLeaseAt   DateTime?
+  cleanupAttempts  Int      @default(0)
+  cleanupError     String?
+  cleanupAfter     DateTime @default(now())
+  createdAt        DateTime @default(now())
+  references       AssetReference[]
 
   @@index([userId, createdAt])
+  @@index([status, cleanupAfter])
+}
+
+model AssetReference {
+  id         String       @id @default(uuid())
+  assetId    String
+  asset      Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  workflowId String?
+  workflow   Workflow?    @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  runId      String?
+  run        WorkflowRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, workflowId])
+  @@unique([assetId, runId])
+  @@index([workflowId])
+  @@index([runId])
 }
 
 model RateLimit {

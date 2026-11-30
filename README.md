@@ -2,7 +2,7 @@
 
 A visual AI workflow editor built with Next.js 16, React Flow, Zustand, Clerk, Prisma, and PostgreSQL. Connect text, images, and video to generation and media-processing nodes.
 
-Runs are durable PostgreSQL jobs processed by a separate worker. The browser observes persisted events through reconnectable server-sent events (SSE); closing a tab does not cancel a job.
+Runs execute inside the Next.js app using post-response work, with progress saved in PostgreSQL. The browser observes persisted events through reconnectable server-sent events (SSE); closing a tab does not cancel a job.
 
 ## Setup
 
@@ -17,15 +17,17 @@ Fill in `.env`:
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection used by the web app and worker |
+| `DATABASE_URL` | PostgreSQL connection used by the app |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Authentication |
 | `GROQ_API_KEY` | Text and vision generation |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed uploads, upload verification, and generated image storage |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | Verify account-deletion webhooks |
+| `CRON_SECRET` | Authenticate daily media cleanup; use a random secret of at least 32 characters |
 | `FFMPEG_PATH` | Optional path to a managed FFmpeg binary; otherwise the bundled platform binary is used |
 
 Only the Clerk publishable key belongs in a public environment variable. Cloudinary signing secrets and the Groq key stay on the server. Cloudinary must permit SHA-256 upload signatures and the image/video formats used by this app. Apply provider-side upload size restrictions and spending alerts: application checks cannot prevent every misuse of a still-valid upload signature. Disable the old unsigned upload preset if it is no longer used. Cloudinary upload signatures have the provider's validity window, not a custom one-use lifetime.
 
-Cloudinary delivery URLs currently use public `upload` delivery. Ownership checks protect application operations, but anyone given a media URL can fetch it. Use authenticated delivery before handling confidential media.
+New uploads use authenticated Cloudinary delivery. The browser receives owner-checked `/api/assets/:id` URLs; provider download signatures stay on the server. Registered legacy public assets are converted by maintenance; their old URLs may remain accessible until conversion and provider cache invalidation complete. Unregistered legacy URLs must be uploaded again to establish ownership.
 
 ## Database migrations
 
@@ -54,24 +56,31 @@ Start the web application:
 npm run dev
 ```
 
-In a second terminal, build and start the worker:
-
-```sh
-npm run build:worker
-npm run worker
-```
-
-Both processes must use the same database and provider settings. `npm run worker` reads `.env` if present. Rebuild the worker after changing its TypeScript sources. Without a worker, submitted jobs stay pending.
-
-For production, build both entry points and supervise them as separate processes:
+For a local production build:
 
 ```sh
 npm run build
-npm run build:worker
 npm start
 ```
 
-Run `npm run worker` separately. The web app may use request-based hosting; workers require a long-lived Node.js process with temporary disk space and FFmpeg support. Use a database pool sized for both services, UTC database sessions, restricted worker network access, and compatible binary packages for the target platform. The existing Google Font requires network access during the web build.
+There is one application process. No separate worker, Docker, Redis, or worker hosting is required.
+
+## GitHub → Vercel deployment
+
+Keep the existing Vercel Git connection. Pushes to its configured production branch build and deploy the app. The repository's `vercel.json` selects `npm run build:vercel`, which applies pending Prisma migrations on **production builds only**, then builds Next.js. Preview databases must be separate from production and migrated separately.
+
+An existing database created with `db push` needs the one-time baseline procedure above before its first migrated deployment. Do not bypass a failed migration or reset production data. Database changes happen before the build finishes: a failed build does not roll back a successful migration, so future migrations must remain compatible with the currently deployed app. Rehearse this first upgrade and coordinate its cutover because it changes historical status column types.
+
+One-time configuration:
+
+1. Use Node.js 22.12+ and enable Vercel Fluid compute, with 300-second functions supported. The run and reconnect routes declare that limit in code.
+2. Keep existing provider/authentication secrets. Add `CRON_SECRET` for the daily cleanup route and `CLERK_WEBHOOK_SIGNING_SECRET` if not already configured.
+3. In Clerk, subscribe `https://YOUR_APP/api/webhooks/clerk` to `user.deleted`.
+4. Disable the retired unsigned Cloudinary preset and verify authenticated uploads are permitted.
+
+The daily schedule is defined in `vercel.json`. It runs bounded media cleanup and converts registered public media. A large backlog takes multiple invocations; an operator can invoke the same endpoint with its bearer secret to drain it sooner. No dashboard action is required for ordinary code deployments after this setup.
+
+The Google Font requires network access during builds. Media processing needs the bundled target-platform FFmpeg binary and temporary disk; validate image/video processing in a preview deployment before production rollout.
 
 ## Execution behavior
 
@@ -79,9 +88,9 @@ Run `npm run worker` separately. The web app may use request-based hosting; work
 - Full runs execute all nodes. A single/selected run also executes its ancestors, rebuilding inputs rather than reusing stale outputs.
 - Independent nodes run with bounded concurrency. Failed parents block dependent nodes; independent branches can finish.
 - Graph snapshots are immutable per run. Drafts contain configuration and layout; results live in execution records and asset storage.
-- Jobs use atomic PostgreSQL claims, worker leases, and fenced writes. A stale worker cannot keep recording results after losing its lease.
-- A run has a ten-minute execution deadline. Provider and media operations have their own shorter deadlines. Worker shutdown aborts its current run.
-- Queued jobs survive worker restarts. Interrupted active jobs are marked failed after lease expiry, rather than automatically repeating possibly billed provider calls. Start a new run explicitly after reviewing results.
+- Jobs use atomic PostgreSQL claims, execution leases, and fenced writes. A stale invocation cannot keep recording results after losing its lease.
+- A run has a four-minute execution deadline, leaving room inside a 300-second Vercel function. Provider and media operations have shorter deadlines. Larger workflows may time out and need a smaller execution scope.
+- Run snapshots survive an interrupted invocation. Reconnecting dispatches a still-pending run. Interrupted active runs are marked failed after lease expiry on reconnect or daily maintenance; they are never automatically replayed because provider calls may already have been billed. Start a new run explicitly after reviewing results. This is bounded request execution, not a durable external queue with guaranteed automatic retries.
 - Provider responses with `429` or `503` receive one bounded retry. Network failures with ambiguous outcomes are not automatically repeated. Exactly-once provider billing is not guaranteed.
 - Use Cancel to request cancellation. Finished history remains available until explicitly deleted.
 - Saving is debounced, acknowledged, and revision checked. A conflict returns `409`; export the draft before reloading. History preview is separate from the draft, and Restore is explicit and undoable.
@@ -112,7 +121,6 @@ These are application defaults, not provider guarantees. Groq options use GPT OS
 npm run lint
 npm run typecheck
 npm test
-npm run build:worker
 npm run build
 ```
 
@@ -125,7 +133,7 @@ The separate integration suite uses real Prisma connections and PostgreSQL row l
 NEXTFLOW_TEST_DATABASE_URL="postgresql://user:password@localhost:5432/nextflow_test" npm run test:integration
 ```
 
-GitHub Actions provisions PostgreSQL, runs migrations and the integration suite, and checks both builds. Real authenticated browser flows and provider credentials still need a staging smoke test; they are not simulated by the unit suite.
+GitHub Actions provisions PostgreSQL, runs migrations and the integration suite, and checks the application build. Real authenticated browser flows and provider credentials still need a staging smoke test; they are not simulated by the unit suite.
 
 ## Architecture and operations
 

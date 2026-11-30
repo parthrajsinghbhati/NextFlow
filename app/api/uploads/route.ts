@@ -11,6 +11,6 @@ export async function POST(req:Request) {
   await rateLimit(userId,'uploads',30,3600);
   const user=await provisionUser(userId);
   if(body.publicId){const asset=await registerUpload(user.id,body.publicId,body.kind);return Response.json({url:asset.url});}
-  return Response.json(uploadParameters(user.id,body.kind));
+  return Response.json(await uploadParameters(user.id,body.kind));
  }catch(error){return apiError(error);}
 }

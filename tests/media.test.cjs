@@ -11,3 +11,14 @@ test('upload signature covers sorted parameters',()=>{
  assert.equal(signParameters({timestamp:'1',public_id:'a'},'s'),signParameters({public_id:'a',timestamp:'1'},'s'));
  assert.notEqual(signParameters({timestamp:'1',public_id:'a'},'s'),signParameters({timestamp:'1',public_id:'b'},'s'));
 });
+test('private download URLs are short lived and sign the authenticated delivery type',()=>{
+ const {privateDownloadUrl}=require('../lib/media.ts');
+ const keys=['CLOUDINARY_CLOUD_NAME','CLOUDINARY_API_KEY','CLOUDINARY_API_SECRET'];const before=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ process.env.CLOUDINARY_CLOUD_NAME='demo';process.env.CLOUDINARY_API_KEY='test-key';process.env.CLOUDINARY_API_SECRET='test-secret';
+ try{
+  const url=new URL(privateDownloadUrl({publicId:'nextflow/user/asset',kind:'image',format:'jpg',deliveryType:'authenticated'}));
+  assert.equal(url.hostname,'api.cloudinary.com');assert.equal(url.searchParams.get('type'),'authenticated');
+  assert.ok(Number(url.searchParams.get('expires_at'))-Date.now()/1000<=60);assert.ok(url.searchParams.get('signature'));
+  assert.throws(()=>privateDownloadUrl({publicId:'x',kind:'image',format:'jpg',deliveryType:'upload'}),/Invalid private/);
+ }finally{for(const key of keys){if(before[key]===undefined)delete process.env[key];else process.env[key]=before[key];}}
+});

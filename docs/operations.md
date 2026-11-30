@@ -1,33 +1,37 @@
-# Operations and remaining work
+# Deployment and operations
 
-## Before deployment
+## Existing Vercel project
 
-1. Back up the existing database. Rehearse baseline resolution and migration on a restored copy; the source changes do not apply migrations automatically.
-2. Configure Clerk, Groq, and server-side Cloudinary credentials for both web and worker services. Disable the retired unsigned preset and restrict upload size/formats at the provider.
-3. Run a supervised worker beside the web service. Verify text, image, video, cancellation, reconnect, and two-tab revision conflicts in staging.
-4. Confirm model availability and provider access. The retained model catalog and Pollinations endpoint require live-provider verification.
-5. Monitor pending job age, expired leases, failed nodes, provider errors, database connections, and spending. Alert when jobs stay pending without a worker.
+Continue using the existing GitHub integration. `vercel.json` selects the production migration/build script and defines one daily maintenance request. There is no separate worker deployment, Docker runtime, or Redis requirement.
 
-## Data lifecycle
+The first deployment needs a verified database backup and migration baseline, Vercel Fluid compute with a 300-second function limit, provider credentials, a random `CRON_SECRET`, and a Clerk `user.deleted` webhook targeting `/api/webhooks/clerk`. Secrets already configured on the deployed project do not need replacing. See the README for steps. Dashboard access is useful for verifying configuration; CLI or API configuration also works.
 
-Workflow deletion cascades through runs, executions, and events. It does not remove Cloudinary assets because URLs may still be referenced by other workflows or historical runs. Media is currently public to anyone holding its delivery URL.
+`npm run db:backup` uses native `pg_dump` (PostgreSQL 17 or newer for the current database); `PG_DUMP_PATH` can select its executable. It writes private custom-format dumps under ignored `.backups/`. Keep backups outside Git and test restoration with native `pg_restore` into an isolated database before migration. The first status-type migration requires a coordinated cutover with the old application. Never mark the baseline applied without checking schema compatibility.
 
-Account deletion synchronization and external asset garbage collection are still operational gaps. They must be implemented before offering account erasure or promising automatic media retention. A safe implementation should verify Clerk webhooks, mark an account disabled, stop its jobs, and enqueue idempotent Cloudinary deletion before removing asset records. Avoid deleting media that is still referenced by a draft or run snapshot.
+Production builds run `prisma migrate deploy` before `next build`. This does not reset data or automatically baseline an unmanaged database. Preview builds do not migrate databases and must use a separate test database. A failed build does not undo migrations; subsequent changes should use backwards-compatible additions.
 
-Unregistered uploads can remain at Cloudinary after failed browser requests. Include these in provider-side retention reconciliation. Legacy base64 history also needs a separate, resumable asset migration if it should be retained.
+## Execution guarantees and limits
 
-## Reliability choices
+Submission saves a run snapshot and schedules `after()` work inside the same Next.js invocation. Execution is limited to four minutes, with 300 seconds reserved at the route level. Reconnecting to the owner-authorized event endpoint can dispatch a pending run. Atomic PostgreSQL claims prevent two requests from executing it concurrently. Closing a browser does not intentionally cancel execution.
 
-Queued runs survive a process restart. A worker losing its lease is fenced from future writes; the recovery scan marks its active run failed. It does not replay provider calls with unknown billing outcomes. An explicit new run is the retry boundary.
+This is not a durable job platform: platform termination can interrupt work. Recovery on reconnect or daily maintenance marks expired active runs failed and fences further writes. It never automatically repeats provider calls whose billing outcome is unknown. The user reviews recorded results and explicitly starts a new run. Workflows exceeding four minutes need a smaller scope; support for longer jobs would be a separate future requirement.
 
-The process-local engine supports bounded parallel nodes. Scale by starting additional worker processes; atomic `FOR UPDATE SKIP LOCKED` claims assign distinct jobs. The PostgreSQL integration suite checks claim and transaction behavior; PGlite's single-connection tests alone do not prove multi-process safety.
+Persisted events replay after SSE rotation or reconnect. Node results and their events are committed together. Monitor timeouts, stale leases, pending run age, provider failures and spending, database connections, and maintenance errors.
 
-Persisted run events provide replay after SSE transport rotation or browser reconnect. There is no Redis Pub/Sub delivery dependency. Events and node records are written together under the run lock.
+## Media and account lifecycle
 
-## When to add Redis
+New uploads use authenticated Cloudinary delivery and owner-checked application URLs. Existing registered public media remains public at its old provider URL until maintenance converts it and provider caches expire; API access fails closed during conversion. Unregistered legacy URLs require re-upload. Legacy base64 history is not migrated automatically.
 
-Measure history query time, active observers, job admission time, and queue throughput first. History now avoids idle timers and large snapshot payloads, and database queries have supporting indexes.
+Saved drafts and run snapshots have explicit asset references. Unreferenced ready assets get a 30-day retention window. Upload intents cannot be forgotten until their two-hour signature window expires. Cleanup claims assets atomically, confirms provider deletion across upload namespaces, and only then removes the database row. Failures retain a durable deletion record with retry backoff.
 
-Redis can later provide shared notifications, rate limits, and a dedicated queue. Cache small summaries with owner-scoped keys and explicit invalidation. Keep authoritative execution state in PostgreSQL. A queue needs persistence and a no-eviction memory policy; it should not share an evictable cache. Pub/Sub notifications require database resync or persisted stream replay after disconnect.
+Verified Clerk deletion events disable the account, erase workflows and run history, and schedule media deletion. A minimal opaque Clerk-ID tombstone prevents late requests from recreating the account. External deletion is asynchronous; it is not complete when the webhook returns.
 
-Switching from the current single-database enqueue to a broker introduces a dual-write problem. Add a transactional outbox and idempotent dispatcher before sending jobs to Redis; do not save the run and enqueue it as unrelated best-effort operations.
+Daily maintenance requires `Authorization: Bearer CRON_SECRET`; missing configuration fails closed. It processes at most 50 cleanup/conversion pairs per invocation within a time budget. It is not an immediate-erasure guarantee, and a large backlog needs additional authenticated invocations. Monitor eligible asset counts and cleanup errors. Disable the old unsigned upload preset and enforce provider-side upload restrictions.
+
+## Validation before rollout
+
+Run lint, type checking, unit tests, a production build, and the PostgreSQL integration suite against a disposable `nextflow_test` database. CI starts PostgreSQL natively. Then verify authenticated text generation, private upload/download, image crop, video extraction, cancellation, reconnect, and two-tab save conflicts on a preview deployment. Provider credentials and actual deployed settings cannot be verified by unit tests.
+
+## Redis
+
+Redis is not needed for this usage. PostgreSQL holds run snapshots, events, asset references, and shared rate limits. Measure query latency and concurrent event observers before adding a cache or notification service. Owner-scoped cache keys need invalidation. If long-running jobs eventually require a broker, introduce a transactional outbox; do not independently save a run and publish a message.

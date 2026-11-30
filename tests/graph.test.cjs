@@ -35,3 +35,7 @@ test('saved retired model IDs migrate to the current catalog',()=>{
  assert.equal(result.nodes[0].data.model,'openai/gpt-oss-20b');assert.equal(result.nodes[1].data.model,'qwen/qwen3.8-27b');
  assert.equal(graphSchema.safeParse({nodes:[node('a','llm',{model:'arbitrary-provider-model'})],edges:[]}).success,false);
 });
+test('a text node cannot impersonate an image executor using a model field',()=>{
+ const source=node('a','text',{model:'pollinations-flux',text:'/api/assets/someone-else'}),target=node('b');
+ assert.equal(canConnect(source,target,'images'),false);
+});

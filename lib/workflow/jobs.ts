@@ -7,7 +7,8 @@ import { graphSchema } from './graph';
 import { assertOwnedMedia } from '../media';
 
 export const LEASE_MS = 30_000;
-export const RUN_TIMEOUT_MS = 10 * 60_000;
+// Leave time for admission, stream rotation and final writes within a 300s function.
+export const RUN_TIMEOUT_MS = 4 * 60_000;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 
 export async function finishRun(id: string, owner: string | null, status: 'completed'|'failed'|'cancelled', error?: string) {
@@ -18,8 +19,8 @@ export async function finishRun(id: string, owner: string | null, status: 'compl
     await tx.runEvent.create({data:{runId:id,event:'complete',payload:{runId:id,status,error:error || null}}});
   });
 }
-export async function recoverExpiredRuns() {
-  const expired = await prisma.workflowRun.findMany({where:{status:'running',OR:[{leaseExpiresAt:{lt:new Date()}},{leaseExpiresAt:null}]},select:{id:true,leaseOwner:true},take:100});
+export async function recoverExpiredRuns(id?: string) {
+  const expired = await prisma.workflowRun.findMany({where:{...(id?{id}:{}),status:'running',OR:[{leaseExpiresAt:{lt:new Date()}},{leaseExpiresAt:null}]},select:{id:true,leaseOwner:true},take:100});
   for(const run of expired) {
     // Recheck expiry under a row lock: a concurrent heartbeat can renew the lease.
     await prisma.$transaction(async tx => {
@@ -31,11 +32,11 @@ export async function recoverExpiredRuns() {
   }
   await prisma.rateLimit.deleteMany({where:{expiresAt:{lt:new Date()}}});
 }
-export async function claimRun() {
+export async function claimRun(id?: string) {
   const owner = randomUUID(), now = new Date(), expiry = new Date(Date.now()+LEASE_MS), deadline = new Date(Date.now()+RUN_TIMEOUT_MS);
   const rows = await prisma.$queryRaw<{id:string}[]>`
     UPDATE "WorkflowRun" SET "status" = 'running', "leaseOwner" = ${owner}, "leaseExpiresAt" = ${expiry}, "deadlineAt" = ${deadline}, "startedAt" = ${now}, "updatedAt" = ${now}
-    WHERE "id" = (SELECT "id" FROM "WorkflowRun" WHERE "status" = 'pending' AND "cancelRequested" = false ORDER BY "createdAt" ASC FOR UPDATE SKIP LOCKED LIMIT 1)
+    WHERE "id" = (SELECT "id" FROM "WorkflowRun" WHERE "status" = 'pending' AND "cancelRequested" = false AND (${id ?? null}::text IS NULL OR "id"=${id ?? null}) AND "workflowId" IN (SELECT w."id" FROM "Workflow" w JOIN "User" u ON u."id"=w."userId" WHERE u."deletedAt" IS NULL) ORDER BY "createdAt" ASC FOR UPDATE SKIP LOCKED LIMIT 1)
     RETURNING "id"`;
   return rows[0] ? {id:rows[0].id,owner} : null;
 }
@@ -59,7 +60,7 @@ export async function processRun(id: string, owner: string, shutdown?: AbortSign
     await assertOwnedMedia(run.workflow.userId,graph);
     await prisma.runEvent.create({data:{runId:id,event:'run_start',payload:{runId:id}}});
     const result = await executeGraph(graph,run.nodeIds as string[],{
-      execute:(node,inputs,signal)=>executeNode(node,inputs,run.workflow.userId,signal),
+      execute:(node,inputs,signal)=>executeNode(node,inputs,run.workflow.userId,signal,id),
       record:async(node,status,inputs,result)=>{
         signal.throwIfAborted();
         await prisma.$transaction(async tx=>{

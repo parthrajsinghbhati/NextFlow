@@ -1,6 +1,6 @@
 # Design boundaries
 
-The web routes authenticate, validate, authorize, and persist requests. `lib/workflow/graph.ts` defines shared graph contracts. The engine depends on executor and record interfaces, so tests can exercise orchestration without a database or provider. `executors.ts` contains node-specific behavior; `jobs.ts` adapts it to Prisma and worker leases.
+The web routes authenticate, validate, authorize, and persist requests. `lib/workflow/graph.ts` defines shared graph contracts. The engine depends on executor and record interfaces, so tests can exercise orchestration without a database or provider. `executors.ts` contains node-specific behavior; `jobs.ts` adapts it to Prisma and execution leases.
 
 The browser keeps the draft graph separate from preview state. `lib/runClient.ts` observes events and reconnects using persisted event IDs. `lib/drafts.ts` serializes overlapping saves so each write uses the acknowledged revision.
 
@@ -13,13 +13,14 @@ classDiagram
     class WorkflowRoutes {
         +authorizeOwner()
         +saveWithRevision()
-        +enqueueRun()
+        +submitRun()
+        +scheduleRunAfterResponse()
     }
     class GraphContract {
         +validate()
         +planGraph()
     }
-    class WorkerJobs {
+    class RunExecution {
         +claimRun()
         +processRun()
         +recoverExpiredRuns()
@@ -45,18 +46,18 @@ classDiagram
     WorkflowRoutes --> GraphContract
     WorkflowRoutes --> PrismaRepository
     WorkflowRoutes --> MediaStorage
-    WorkerJobs --> WorkflowEngine
-    WorkerJobs --> PrismaRepository
+    RunExecution --> WorkflowEngine
+    RunExecution --> PrismaRepository
     WorkflowEngine --> GraphContract
     WorkflowEngine --> EngineDependencies
-    EngineDependencies <|.. WorkerJobs
-    WorkerJobs --> ExecutorRegistry
+    EngineDependencies <|.. RunExecution
+    RunExecution --> ExecutorRegistry
     ExecutorRegistry --> MediaStorage
 ```
 
 ## System architecture
 
-The run row is both the immutable execution snapshot and the durable queue entry. This avoids a database/broker dual write. The worker is a separate process, not an HTTP task.
+Each run has an immutable PostgreSQL snapshot. Next.js `after()` starts bounded execution inside the same application after the submission response. Atomic claims fence duplicate dispatches from reconnecting browsers. This requires no separate worker service.
 
 ```mermaid
 flowchart LR
@@ -64,17 +65,21 @@ flowchart LR
     API["Next.js routes: auth, validation, revisions"]
     Clerk["Clerk"]
     DB[("PostgreSQL: drafts, jobs, events, assets, limits")]
-    Worker["Node worker: claim, lease, engine"]
+    Execution["Same Vercel app: after, claim, engine (4 min)"]
+    Maintenance["Daily authenticated maintenance route"]
     Providers["Generation providers"]
     Media["Cloudinary"]
     SSE["Owner-authorized SSE endpoint"]
     Browser -->|CRUD and submit| API
     API --> Clerk
-    API -->|Atomic enqueue and revision checks| DB
-    DB -->|Claim pending job| Worker
-    Worker --> Providers
-    Worker --> Media
-    Worker -->|Persist attempts and events| DB
+    API -->|Save snapshot and check revision| DB
+    API -->|Post-response dispatch| Execution
+    Execution -->|Claim this run atomically| DB
+    Maintenance -->|Recover expired runs and collect media| DB
+    Maintenance --> Media
+    Execution --> Providers
+    Execution --> Media
+    Execution -->|Persist attempts and events| DB
     DB --> SSE
     SSE -->|Replayable progress| Browser
     API -->|Signed upload parameters| Browser
@@ -90,6 +95,9 @@ Graph definitions remain validated JSON. Every run stores its own immutable grap
 erDiagram
     USER ||--o{ WORKFLOW : owns
     USER ||--o{ ASSET : owns
+    ASSET ||--o{ ASSET_REFERENCE : protects
+    WORKFLOW |o--o{ ASSET_REFERENCE : references
+    WORKFLOW_RUN |o--o{ ASSET_REFERENCE : references
     WORKFLOW ||--o{ WORKFLOW_RUN : snapshots
     WORKFLOW_RUN ||--o{ NODE_EXECUTION : records
     WORKFLOW_RUN ||--o{ RUN_EVENT : emits
@@ -97,6 +105,7 @@ erDiagram
         string id PK
         string clerkId UK
         string email "nullable"
+        datetime deletedAt "nullable tombstone"
     }
     WORKFLOW {
         string id PK
@@ -140,6 +149,15 @@ erDiagram
         string url UK
         string kind
         int bytes
+        string status
+        string deliveryType
+        datetime retainUntil
+    }
+    ASSET_REFERENCE {
+        string id PK
+        string assetId FK
+        string workflowId FK "nullable; exactly one parent"
+        string runId FK "nullable; exactly one parent"
     }
     RATE_LIMIT {
         string key PK
@@ -148,4 +166,4 @@ erDiagram
     }
 ```
 
-Rate-limit keys include the caller, action, and time window; they are intentionally independent of relational account deletion. The worker deletes expired buckets. Assets are referenced by URL in graph/execution JSON, so foreign keys do not currently track those references. An explicit asset-reference table would support reliable retention and account-erasure workflows.
+Rate-limit keys include the caller, action, and time window; they are intentionally independent of relational account deletion. Execution recovery deletes expired buckets. `AssetReference` records protect media used by saved drafts and immutable run snapshots. A check constraint requires exactly one workflow or run parent per reference. Account tombstones block late provisioning while external media deletion is retried until acknowledged.

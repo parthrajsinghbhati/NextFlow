@@ -6,10 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { downloadMedia } from './media';
 
-export async function cropImage(imageUrl: string, x: number, y: number, width: number, height: number, signal?: AbortSignal): Promise<Buffer> {
+export async function cropImage(imageUrl: string, x: number, y: number, width: number, height: number, signal?: AbortSignal, userId?: string): Promise<Buffer> {
   const values = [x,y,width,height].map(Number);
   if (values.some(v => !Number.isFinite(v) || v < 0 || v > 100) || width <= 0 || height <= 0 || x + width > 100 || y + height > 100) throw new Error('Crop rectangle must fit inside the image');
-  const buffer = await downloadMedia(imageUrl,'image',signal);
+  const buffer = await downloadMedia(imageUrl,'image',signal,userId || '');
   const image = sharp(buffer,{limitInputPixels:40_000_000});
   const meta = await image.metadata();
   if (!meta.width || !meta.height) throw new Error('Invalid image dimensions');
@@ -22,11 +22,11 @@ export function timestampSeconds(timestamp: string | number) {
   if (!Number.isFinite(value) || value < 0 || value > 86_400) throw new Error('Invalid timestamp');
   return value;
 }
-export async function extractFrame(videoUrl: string, timestamp: string | number, signal?: AbortSignal): Promise<Buffer> {
+export async function extractFrame(videoUrl: string, timestamp: string | number, signal?: AbortSignal, userId?: string): Promise<Buffer> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'nextflow-'));
   try {
     const input = path.join(dir,'input.mp4'), output = path.join(dir,'frame.jpg');
-    await fs.writeFile(input,await downloadMedia(videoUrl,'video',signal));
+    await fs.writeFile(input,await downloadMedia(videoUrl,'video',signal,userId || ''));
     signal?.throwIfAborted();
     const binary = process.env.FFMPEG_PATH || ffmpegInstaller.path;
     await new Promise<void>((resolve,reject)=>{

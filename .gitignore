@@ -46,3 +46,6 @@ next-env.d.ts
 /public/uploads/*
 
 /.worker/
+/.backups/
+/test-results/
+/playwright-report/

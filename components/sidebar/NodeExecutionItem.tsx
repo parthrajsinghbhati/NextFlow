@@ -22,7 +22,7 @@ export function NodeExecutionItem({ exec, label, isLast }: { exec: any; label: s
     const out = exec.outputData?.output;
     if (!out) return { type: 'text', text: 'No output generated' };
     if (out === '[base64 image]') return { type: 'image', text: 'Image output' };
-    if (typeof out === 'string' && (out.startsWith('data:image/') || out.startsWith('http'))) {
+    if (typeof out === 'string' && (out.startsWith('data:image/') || out.startsWith('http') || out.startsWith('/api/assets/'))) {
       return { type: 'image', text: 'Image output' };
     }
     const outStr = typeof out === 'string' ? out : JSON.stringify(out);

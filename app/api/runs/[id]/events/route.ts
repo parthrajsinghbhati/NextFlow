@@ -2,16 +2,21 @@ import { auth } from '@clerk/nextjs/server';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prisma } from '@/lib/prisma';
 import { apiError, HttpError } from '@/lib/http';
+import {privateMediaResponse} from '@/lib/assetReferences';
+import {scheduleRun} from '@/lib/workflow/dispatch';
 export const dynamic='force-dynamic';
-export const maxDuration=30;
+export const runtime='nodejs';
+export const maxDuration=300;
 export async function GET(req:Request,{params}:{params:Promise<{id:string}>}) {
   const {userId}=await auth(); if(!userId) return new Response('Unauthorized',{status:401});
   try {
     const {id}=await params;
     let after=Number(new URL(req.url).searchParams.get('after') || req.headers.get('last-event-id') || 0);
     if(!Number.isSafeInteger(after)||after<0||after>2147483647) throw new HttpError(400,'Invalid event cursor');
-    const run=await prisma.workflowRun.findFirst({where:{id,workflow:{user:{clerkId:userId}}},select:{id:true}});
+    const run=await prisma.workflowRun.findFirst({where:{id,workflow:{user:{clerkId:userId,deletedAt:null}}},select:{id:true,status:true}});
     if(!run) throw new HttpError(404,'Run not found');
+    // A reconnect can pick up a pending dispatch, but never replays a running provider call.
+    if(['pending','running'].includes(run.status)) scheduleRun(id);
     const encoder=new TextEncoder(); const abort=new AbortController();
     const signal=AbortSignal.any([req.signal,abort.signal]);
     const stream=new ReadableStream({
@@ -22,7 +27,7 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}) {
             const events=await prisma.runEvent.findMany({where:{runId:id,id:{gt:after}},orderBy:{id:'asc'},take:100});
             for(const event of events) {
               if(signal.aborted) return;
-              controller.enqueue(encoder.encode(`id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.payload)}\n\n`));
+              controller.enqueue(encoder.encode(`id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(await privateMediaResponse(event.payload,userId))}\n\n`));
               after=event.id;
               if(event.event==='complete') return;
             }

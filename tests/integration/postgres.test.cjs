@@ -49,3 +49,52 @@ test('serializable admission transactions retry conflicting concurrent requests'
   assert.equal(admitted.filter(Boolean).length,1);assert.equal(await prisma.workflow.count({where:{userId:user.id}}),1);
  }finally{await prisma.workflow.deleteMany({where:{userId:user.id}});await prisma.user.delete({where:{id:user.id}});await prisma.$disconnect();}
 });
+
+test('asset references fence collection and deleted accounts cannot be provisioned again',async()=>{
+ const {lockActiveUser,eraseAccount}=require('../../lib/accounts.ts');
+ const {syncAssetReferences,privateAssetUrl}=require('../../lib/assetReferences.ts');
+ const {claimAssetDeletion}=require('../../lib/assetMaintenance.ts');
+ const {provisionUser}=require('../../lib/db.ts');
+ const clerkId=`test-${crypto.randomUUID()}`,user=await prisma.user.create({data:{clerkId,email:`${crypto.randomUUID()}@example.com`}});
+ try{
+  const workflow=await prisma.workflow.create({data:{userId:user.id,name:'Asset references'}});
+  const id=crypto.randomUUID(),asset=await prisma.asset.create({data:{id,userId:user.id,publicId:`nextflow/${user.id}/${id}`,url:privateAssetUrl(id),kind:'image',status:'ready',format:'jpg',uploadExpiresAt:new Date(0),retainUntil:new Date(0)}});
+  const graph={nodes:[{id:'image',type:'uploadImage',position:{x:0,y:0},data:{image_url:asset.url}}],edges:[]};
+  await prisma.$transaction(async tx=>{await lockActiveUser(tx,user.id);await syncAssetReferences(tx,user.id,graph,{workflowId:workflow.id});});
+  await prisma.asset.update({where:{id},data:{retainUntil:new Date(0)}});
+  assert.equal(await claimAssetDeletion(),null,'a referenced asset must never be collected');
+  await prisma.assetReference.deleteMany({where:{assetId:id}});
+  const claimed=await claimAssetDeletion();assert.equal(claimed.id,id);
+  await assert.rejects(()=>prisma.$transaction(async tx=>{await lockActiveUser(tx,user.id);await syncAssetReferences(tx,user.id,graph,{workflowId:workflow.id});}),/Upload media/);
+  assert.equal(await prisma.assetReference.count({where:{assetId:id}}),0);
+  const pendingId=crypto.randomUUID();
+  await prisma.asset.create({data:{id:pendingId,userId:user.id,publicId:`nextflow/${user.id}/${pendingId}`,url:privateAssetUrl(pendingId),kind:'image',status:'pending',uploadExpiresAt:new Date(Date.now()+3600000),retainUntil:new Date(0)}});
+  await eraseAccount(clerkId);await eraseAccount(clerkId);
+  assert.equal(await prisma.workflow.count({where:{userId:user.id}}),0);
+  const deleted=await prisma.user.findUniqueOrThrow({where:{id:user.id}});assert.ok(deleted.deletedAt);assert.equal(deleted.email,null);
+  await assert.rejects(()=>provisionUser(clerkId),e=>e.status===403);
+  assert.equal(await claimAssetDeletion(),null,'an upload signature must expire before cleanup forgets its public ID');
+  await prisma.asset.update({where:{id:pendingId},data:{uploadExpiresAt:new Date(0)}});
+  assert.equal((await claimAssetDeletion()).id,pendingId);
+ }finally{
+  await prisma.workflow.deleteMany({where:{userId:user.id}});await prisma.asset.deleteMany({where:{userId:user.id}});await prisma.user.delete({where:{id:user.id}});await prisma.$disconnect();
+ }
+});
+
+test('concurrent graph saves and collection cannot leave a reference to a deleting asset',async()=>{
+ const {lockActiveUser}=require('../../lib/accounts.ts');
+ const {syncAssetReferences,privateAssetUrl}=require('../../lib/assetReferences.ts');
+ const {claimAssetDeletion}=require('../../lib/assetMaintenance.ts');
+ const user=await prisma.user.create({data:{clerkId:`test-${crypto.randomUUID()}`}});
+ try{
+  const workflow=await prisma.workflow.create({data:{userId:user.id,name:'Collection race'}});
+  for(let i=0;i<5;i++){
+   const id=crypto.randomUUID();await prisma.asset.create({data:{id,userId:user.id,publicId:`nextflow/${user.id}/${id}`,url:privateAssetUrl(id),kind:'image',status:'ready',format:'jpg',uploadExpiresAt:new Date(0),retainUntil:new Date(0)}});
+   const graph={nodes:[{id:'image',type:'uploadImage',position:{x:0,y:0},data:{image_url:privateAssetUrl(id)}}],edges:[]};
+   await Promise.allSettled([prisma.$transaction(async tx=>{await lockActiveUser(tx,user.id);await syncAssetReferences(tx,user.id,graph,{workflowId:workflow.id});}),claimAssetDeletion()]);
+   const asset=await prisma.asset.findUniqueOrThrow({where:{id},include:{_count:{select:{references:true}}}});
+   assert.ok(asset.status==='ready'||asset._count.references===0);
+   await prisma.asset.delete({where:{id}});
+  }
+ }finally{await prisma.workflow.deleteMany({where:{userId:user.id}});await prisma.asset.deleteMany({where:{userId:user.id}});await prisma.user.delete({where:{id:user.id}});await prisma.$disconnect();}
+});

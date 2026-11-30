@@ -35,7 +35,7 @@ const ports: Record<NodeType, Record<string, PortType>> = {
 };
 export function outputType(node: Pick<GraphNode, 'type' | 'data'>): PortType {
   if (node.type === 'uploadVideo') return 'video';
-  if (['uploadImage', 'cropImage', 'extractFrame'].includes(node.type) || node.data.model === 'pollinations-flux') return 'image';
+  if (['uploadImage', 'cropImage', 'extractFrame'].includes(node.type) || (node.type === 'llm' && node.data.model === 'pollinations-flux')) return 'image';
   return 'text';
 }
 export function canConnect(source: Pick<GraphNode, 'type' | 'data'>, target: Pick<GraphNode, 'type' | 'data'>, handle: string): boolean {
