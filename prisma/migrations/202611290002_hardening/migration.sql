@@ -1,3 +1,6 @@
+-- Apply the upgrade atomically; do not leave a partially converted schema.
+BEGIN;
+
 -- CreateEnum
 CREATE TYPE "RunStatus" AS ENUM ('pending', 'running', 'completed', 'failed', 'cancelled');
 
@@ -111,3 +114,5 @@ ALTER TABLE "RunEvent" ADD CONSTRAINT "RunEvent_runId_fkey" FOREIGN KEY ("runId"
 -- AddForeignKey
 ALTER TABLE "Asset" ADD CONSTRAINT "Asset_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+
+COMMIT;

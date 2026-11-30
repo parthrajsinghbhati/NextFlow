@@ -1,211 +1,132 @@
 # NextFlow
 
-> A visual, node-based AI workflow builder — connect text, images, and video to language models and run multi-step pipelines without writing a single line of code.
+A visual AI workflow editor built with Next.js 16, React Flow, Zustand, Clerk, Prisma, and PostgreSQL. Connect text, images, and video to generation and media-processing nodes.
 
----
+Runs are durable PostgreSQL jobs processed by a separate worker. The browser observes persisted events through reconnectable server-sent events (SSE); closing a tab does not cancel a job.
 
-## Overview
+## Setup
 
-NextFlow is a full-stack web application that lets you visually assemble AI pipelines on an interactive canvas. Drag nodes onto the board, wire them together, and hit **Run** — the server executes the entire graph in the correct order and streams results back in real time.
+Use Node.js **22.12 or later**, npm, and PostgreSQL. Create Clerk, Cloudinary, and Groq accounts for the features you use. Text-only source-node workflows need neither Cloudinary nor a generation API key.
 
----
-
-## Features
-
-### 🧩 Node Types
-
-| Node | Description |
-|---|---|
-| **Text** | Type or paste any text to use as a prompt, system message, or input |
-| **Upload Image** | Upload an image (any size); displayed at its native aspect ratio |
-| **Upload Video** | Upload a video (any size, chunked upload); plays back inline |
-| **LLM** | Run any Groq model or generate images with FLUX — see below |
-| **Crop Image** | Crop a connected image by region (x, y, width, height in %) |
-| **Extract Frame** | Pull a single frame from a video at a chosen `MM:SS` timestamp |
-
-### 🤖 LLM Node — Model Options
-
-**Text generation (via Groq)**
-- Llama 3.1 8B — Fast
-- Llama 3 8B
-- Llama 3.3 70B — Best quality
-- Llama 3 70B
-- Gemma 2 9B
-
-**Vision (image + text, via Groq)**
-- Llama 4 Scout 17B
-
-**Image generation (free, no API key)**
-- FLUX via Pollinations.ai — type a prompt, get a 512×512 to 1024×1024 image
-
-### ⚡ Workflow Engine
-- **Sequential DAG execution** — nodes run in topological order; upstream outputs are automatically passed downstream
-- **Workflow-scoped runs** — each canvas is isolated; running one workflow never affects another
-- **Ancestor pulsation** — when a node runs, the entire connected chain animates simultaneously
-- **Run History** — per-workflow execution log in the right sidebar with node-level timing and status
-
-### 📁 File Handling
-- **Chunked video upload** — 4 MB per chunk, no file size limit, with real-time progress bar
-- **Binary image upload** — streamed directly to disk, no base64 encoding
-- **Static serving** — all media served from `public/uploads/` with zero latency
-
-### 🎨 Canvas
-- Thread-style edges (no arrowheads — clean wire look)
-- Smart node placement — new nodes never spawn on top of existing ones
-- Undo / Redo
-- Export / Import workflow as JSON
-- Minimap and fit-view controls
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Framework | Next.js 14 (App Router, TypeScript) |
-| Canvas | React Flow (`@xyflow/react`) |
-| State | Zustand |
-| Auth | Clerk |
-| Database | Prisma + Neon (PostgreSQL) |
-| LLM / Vision | Groq API |
-| Image Gen | Pollinations.ai (FLUX) |
-| Image Processing | Sharp |
-| Video Processing | FFmpeg (`fluent-ffmpeg`) |
-| Styling | Tailwind CSS |
-
----
-
-## Getting Started
-
-### Prerequisites
-- Node.js 18+
-- FFmpeg installed on the system (`brew install ffmpeg`)
-- A Groq API key — [get one free at console.groq.com](https://console.groq.com)
-- A Clerk account for authentication
-- A Neon PostgreSQL database
-
-### 1. Clone and install
-
-```bash
-git clone https://github.com/parthrajsinghbhati/NextFlow.git
-cd NextFlow
-npm install
+```sh
+npm ci
+cp .env.example .env
 ```
 
-### 2. Configure environment variables
+Fill in `.env`:
 
-Create a `.env` file in the project root:
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection used by the web app and worker |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Authentication |
+| `GROQ_API_KEY` | Text and vision generation |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed uploads, upload verification, and generated image storage |
+| `FFMPEG_PATH` | Optional path to a managed FFmpeg binary; otherwise the bundled platform binary is used |
 
-```env
-# Database
-DATABASE_URL="postgresql://..."
+Only the Clerk publishable key belongs in a public environment variable. Cloudinary signing secrets and the Groq key stay on the server. Cloudinary must permit SHA-256 upload signatures and the image/video formats used by this app. Apply provider-side upload size restrictions and spending alerts: application checks cannot prevent every misuse of a still-valid upload signature. Disable the old unsigned upload preset if it is no longer used. Cloudinary upload signatures have the provider's validity window, not a custom one-use lifetime.
 
-# Clerk Authentication
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_...
-CLERK_SECRET_KEY=sk_...
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=/dashboard
-NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL=/dashboard
+Cloudinary delivery URLs currently use public `upload` delivery. Ownership checks protect application operations, but anyone given a media URL can fetch it. Use authenticated delivery before handling confidential media.
 
-# Groq API (for LLM and vision nodes)
-GROQ_API_KEY=gsk_...
+## Database migrations
+
+For a **new, empty database**:
+
+```sh
+npm run db:migrate
 ```
 
-### 3. Set up the database
+For a database previously created with `prisma db push`, back it up and compare it with the baseline before deploying. If it matches `prisma/migrations/202611290001_baseline/migration.sql`, record that baseline as already applied, then apply the hardening migration:
 
-```bash
-npx prisma generate
-npx prisma db push
+```sh
+npx prisma migrate resolve --applied 202611290001_baseline
+npm run db:migrate
 ```
 
-### 4. Create the uploads directory
+Do not run the baseline creation SQL over an existing schema. Resolve any drift first. Test the upgrade on a restored database copy before applying it to production.
 
-```bash
-mkdir -p public/uploads
-```
+The upgrade preserves completed/failed history and numbers historical duplicate executions as distinct attempts. Old unfinished runs become failed because their original request-bound execution cannot safely resume. Legacy media URLs must be uploaded again through the signed flow to establish ownership. Old base64 outputs are not migrated to Cloudinary automatically.
 
-### 5. Run the development server
+## Run the application
 
-```bash
+Start the web application:
+
+```sh
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+In a second terminal, build and start the worker:
 
----
-
-## Example Workflows
-
-### Ask an LLM
-```
-Text ("Explain black holes in simple terms")
-  └─→ LLM (Llama 3.3 70B, Message handle) → Run
+```sh
+npm run build:worker
+npm run worker
 ```
 
-### Analyze an image
-```
-Upload Image
-  └─→ LLM (Llama 4 Scout, Images handle)
-Text ("What is in this image?")
-  └─→ LLM (Message handle) → Run
+Both processes must use the same database and provider settings. `npm run worker` reads `.env` if present. Rebuild the worker after changing its TypeScript sources. Without a worker, submitted jobs stay pending.
+
+For production, build both entry points and supervise them as separate processes:
+
+```sh
+npm run build
+npm run build:worker
+npm start
 ```
 
-### Generate an image from text
-```
-Text ("A futuristic city at sunset, cyberpunk style")
-  └─→ LLM (model = FLUX, Prompt handle) → Generate Image
-```
+Run `npm run worker` separately. The web app may use request-based hosting; workers require a long-lived Node.js process with temporary disk space and FFmpeg support. Use a database pool sized for both services, UTC database sessions, restricted worker network access, and compatible binary packages for the target platform. The existing Google Font requires network access during the web build.
 
-### Analyze a video frame
-```
-Upload Video
-  └─→ Extract Frame (timestamp = 00:30)
-        └─→ LLM (Llama 4 Scout, Images handle) → Run
-Text ("Describe what's happening in this frame")
-  └─→ LLM (Message handle)
-```
+## Execution behavior
 
-### Crop then describe
-```
-Upload Image
-  └─→ Crop Image (x=10%, y=10%, w=80%, h=80%)
-        └─→ LLM (Llama 4 Scout, Images handle) → Run
-Text ("What do you see?")
-  └─→ LLM (Message handle)
-```
+- Server validation rejects cycles, duplicate IDs, missing endpoints, incompatible ports, and multiple connections to scalar inputs. Image inputs support multiple parents.
+- Full runs execute all nodes. A single/selected run also executes its ancestors, rebuilding inputs rather than reusing stale outputs.
+- Independent nodes run with bounded concurrency. Failed parents block dependent nodes; independent branches can finish.
+- Graph snapshots are immutable per run. Drafts contain configuration and layout; results live in execution records and asset storage.
+- Jobs use atomic PostgreSQL claims, worker leases, and fenced writes. A stale worker cannot keep recording results after losing its lease.
+- A run has a ten-minute execution deadline. Provider and media operations have their own shorter deadlines. Worker shutdown aborts its current run.
+- Queued jobs survive worker restarts. Interrupted active jobs are marked failed after lease expiry, rather than automatically repeating possibly billed provider calls. Start a new run explicitly after reviewing results.
+- Provider responses with `429` or `503` receive one bounded retry. Network failures with ambiguous outcomes are not automatically repeated. Exactly-once provider billing is not guaranteed.
+- Use Cancel to request cancellation. Finished history remains available until explicitly deleted.
+- Saving is debounced, acknowledged, and revision checked. A conflict returns `409`; export the draft before reloading. History preview is separate from the draft, and Restore is explicit and undoable.
 
----
+## Current limits
 
-## Project Structure
+| Limit | Value |
+| --- | --- |
+| Workflow request body | 512 KB |
+| Graph | 100 nodes, 300 edges |
+| Workflow name | 120 characters |
+| Text configuration field | 32,000 characters |
+| Image / video input | 10 MB / 50 MB |
+| Images per vision call | 3 |
+| Generation response | 2,048 tokens; bounded response bytes |
+| Run submissions per user | 20 per hour |
+| Active jobs per user / workflow | 2 / 1 |
+| Run history per workflow | 500; delete finished runs to free space |
+| Upload signing/registration requests | 30 per user per hour; a successful upload uses two requests |
+| Workflow creation | 30 per user per hour; 1,000 workflows per user |
+| Saves | 120 per user per minute |
 
-```
-nextflow/
-├── app/
-│   ├── (dashboard)/        # Authenticated app pages
-│   │   ├── dashboard/      # Workflow list
-│   │   └── workflow/[id]/  # Canvas page
-│   └── api/
-│       ├── run/            # Workflow execution engine (DAG runner)
-│       ├── upload/         # Chunked binary file upload
-│       ├── history/        # Per-workflow run history
-│       └── workflows/      # CRUD for workflow metadata
-├── components/
-│   ├── canvas/             # React Flow canvas and controls
-│   ├── nodes/              # Individual node components
-│   └── sidebar/            # Left (node palette) and Right (history) sidebars
-├── store/
-│   └── workflowStore.ts    # Zustand state — nodes, edges, execution, undo/redo
-├── prisma/
-│   └── schema.prisma       # Database schema
-└── public/
-    └── uploads/            # Uploaded media (git-ignored)
+These are application defaults, not provider guarantees. Groq options use GPT OSS 20B/120B and Qwen 3.8 27B (vision preview), checked against [supported models](https://console.groq.com/docs/models) on 2026-11-30. Legacy Llama/Gemma model IDs are mapped to current replacements when validating a graph; review the selected model and its pricing before running migrated workflows. Provider availability and image-service access can change; configure and verify providers before relying on them. The [Pollinations Classic endpoint](https://github.com/pollinations/pollinations/blob/master/APIDOCS.md) is best effort, chooses its image model, adds a logo, limits area to 768 × 768 pixels, and limits a shared IP to one image at least 45 seconds apart. Image generation surfaces provider limit failures; it does not bypass those limits. The internal legacy model key `pollinations-flux` remains for saved-graph compatibility.
+
+## Checks
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build:worker
+npm run build
 ```
 
----
+The local suite tests graph planning, failed-parent behavior, auth/ownership contracts, saving and preview behavior, stream reconnection/cancellation, bounded downloads, real image/video processing, and migrations in PGlite. It does not use your configured database or contact generation providers.
 
-## Notes
+The separate integration suite uses real Prisma connections and PostgreSQL row locking. It refuses to run unless `NEXTFLOW_TEST_DATABASE_URL` explicitly names a disposable `nextflow_test` database:
 
-- `AGENTS.md` and `CLAUDE.md` are AI coding assistant configuration files and have no effect on the running application.
-- The `public/uploads/` directory is git-ignored. It must be created manually after cloning.
-- Image generation via Pollinations.ai requires no API key and is completely free with no rate-limit registration.
+```sh
+# First migrate that disposable database, using its URL as DATABASE_URL.
+NEXTFLOW_TEST_DATABASE_URL="postgresql://user:password@localhost:5432/nextflow_test" npm run test:integration
+```
+
+GitHub Actions provisions PostgreSQL, runs migrations and the integration suite, and checks both builds. Real authenticated browser flows and provider credentials still need a staging smoke test; they are not simulated by the unit suite.
+
+## Architecture and operations
+
+See [architecture diagrams and design boundaries](docs/architecture.md) and [remaining operational work](docs/operations.md). Redis is not required: PostgreSQL stores jobs and limits atomically. Add a broker or cache when measurements justify it, while retaining PostgreSQL as the authoritative record.
