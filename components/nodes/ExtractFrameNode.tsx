@@ -1,5 +1,6 @@
+/* eslint-disable @next/next/no-img-element -- Canvas media uses bounded CDN URLs and native aspect ratios; avoid proxying through the web process. */
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Handle, Position, NodeProps, useEdges } from '@xyflow/react';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { X, Frame, Play, Loader2, CheckCircle, AlertCircle, Clock } from 'lucide-react';
@@ -19,7 +20,9 @@ function secondsToTime(s: number): string {
 }
 
 export function ExtractFrameNode({ id, data }: NodeProps) {
-  const { updateNodeData, removeNode, runWorkflow } = useWorkflowStore();
+  const updateNodeData = useWorkflowStore(s => s.updateNodeData);
+  const removeNode = useWorkflowStore(s => s.removeNode);
+  const runWorkflow = useWorkflowStore(s => s.runWorkflow);
   const edges = useEdges();
 
   const executionState = data.executionState as string;
@@ -40,6 +43,7 @@ export function ExtractFrameNode({ id, data }: NodeProps) {
   const [display, setDisplay] = useState(() => secondsToTime(storedSeconds));
   const [focused, setFocused] = useState(false);
 
+  useEffect(() => { if (!focused) setDisplay(secondsToTime(storedSeconds)); }, [storedSeconds, focused]);
   const handleTimeChange = (raw: string) => {
     setDisplay(raw);
     updateNodeData(id, { timestamp: timeToSeconds(raw) });
@@ -51,7 +55,7 @@ export function ExtractFrameNode({ id, data }: NodeProps) {
     setDisplay(secondsToTime(secs));
   };
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!/[\d:]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+    if (!/[\d:]/.test(e.key) && !e.metaKey && !e.ctrlKey && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'Enter', 'Escape'].includes(e.key)) {
       e.preventDefault();
     }
     const val = (e.currentTarget.value + '').replace(/:/g, '');

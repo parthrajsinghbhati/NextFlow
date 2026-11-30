@@ -14,7 +14,7 @@ const NODE_TYPES = [
 
 export function LeftSidebar() {
   const [search, setSearch] = useState("");
-  const { addNode } = useWorkflowStore();
+  const addNode = useWorkflowStore(s => s.addNode);
   const reactFlow = useReactFlow();
 
   const onDragStart = (event: React.DragEvent, nodeType: string) => {
@@ -37,7 +37,7 @@ export function LeftSidebar() {
 
   return (
     <div
-      className="h-full flex flex-col z-10 flex-shrink-0"
+      className="nf-left-sidebar h-full flex flex-col z-10 flex-shrink-0"
       style={{
         width: '256px',
         background: 'rgba(15, 15, 15, 0.85)',
@@ -47,7 +47,7 @@ export function LeftSidebar() {
       }}
     >
       {/* Search */}
-      <div className="p-4 pb-3">
+      <div className="nf-palette-detail p-4 pb-3">
         <div className="relative">
           <Search
             className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5"
@@ -65,7 +65,7 @@ export function LeftSidebar() {
       </div>
 
       {/* Label */}
-      <div className="px-4 pb-2">
+      <div className="nf-palette-detail px-4 pb-2">
         <span
           className="nf-node-label"
           style={{ fontSize: '10px', letterSpacing: '0.1em' }}
@@ -81,6 +81,8 @@ export function LeftSidebar() {
           return (
             <button
               key={node.id}
+              aria-label={`Add ${node.label} node`}
+              title={node.label}
               draggable
               onDragStart={(e) => onDragStart(e, node.id)}
               onClick={() => handleAddNode(node.id)}
@@ -109,10 +111,10 @@ export function LeftSidebar() {
               >
                 <Icon style={{ width: 14, height: 14, color: node.color }} />
               </div>
-              <span className="font-medium text-xs" style={{ color: '#ccc3d8' }}>
+              <span className="nf-palette-detail font-medium text-xs" style={{ color: '#ccc3d8' }}>
                 {node.label}
               </span>
-              <span className="ml-auto text-[10px] opacity-0 group-hover:opacity-60 transition-opacity"
+              <span className="nf-palette-detail ml-auto text-[10px] opacity-0 group-hover:opacity-60 transition-opacity"
                 style={{ color: '#ffffff' }}
               >
                 drag
@@ -130,7 +132,7 @@ export function LeftSidebar() {
 
       {/* Footer hint */}
       <div
-        className="px-4 py-3 text-center text-[10px]"
+        className="nf-palette-detail px-4 py-3 text-center text-[10px]"
         style={{
           borderTop: '1px solid rgba(255,255,255,0.05)',
           color: 'rgba(255,255,255,0.2)',

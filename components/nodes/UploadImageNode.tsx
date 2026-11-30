@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element -- Canvas media uses bounded CDN URLs and native aspect ratios; avoid proxying through the web process. */
 'use client';
 import { useRef, useState } from 'react';
 import { uploadMedia } from '@/lib/uploadClient';
@@ -6,7 +7,8 @@ import { useWorkflowStore } from '@/store/workflowStore';
 import { X, Image as ImageIcon, Upload, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 
 export function UploadImageNode({ id, data }: NodeProps) {
-  const { updateNodeData, removeNode } = useWorkflowStore();
+  const updateNodeData = useWorkflowStore(s => s.updateNodeData);
+  const removeNode = useWorkflowStore(s => s.removeNode);
   const imageUrl = (data.image_url as string) || '';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -73,6 +75,8 @@ export function UploadImageNode({ id, data }: NodeProps) {
       {!imageUrl ? (
         <div
           className="nf-upload-area nodrag"
+          role="button" tabIndex={0} aria-label="Choose media file"
+          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInputRef.current?.click(); } }}
           onDrop={handleDrop}
           onDragOver={(e) => e.preventDefault()}
           onClick={() => !uploading && fileInputRef.current?.click()}

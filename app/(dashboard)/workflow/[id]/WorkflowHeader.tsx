@@ -39,7 +39,7 @@ export function WorkflowHeader({
 
   return (
     <div
-      className="flex items-center justify-between px-4 h-14 flex-shrink-0"
+      className="nf-workflow-header flex items-center justify-between px-4 min-h-14 flex-shrink-0"
       style={{
         background: 'rgba(14, 14, 22, 0.95)',
         backdropFilter: 'blur(24px)',
@@ -52,6 +52,7 @@ export function WorkflowHeader({
       <div className="flex items-center gap-3">
         <button
           onClick={handleBack}
+          aria-label="Save and return to workflows"
           title="Save & go back"
           className="nf-btn-icon"
           style={{ padding: '6px' }}
@@ -69,23 +70,24 @@ export function WorkflowHeader({
               if (e.key === 'Enter') { setIsEditingName(false); handleSave(); }
             }}
             className="nf-input font-semibold text-sm"
-            style={{ minWidth: '200px', color: '#e4e1ed' }}
+            style={{ minWidth: '100px', maxWidth: '30vw', color: '#e4e1ed' }}
             autoFocus
           />
         ) : (
-          <h2
+          <button
+            type="button"
             className="font-semibold text-sm cursor-pointer px-2 py-1 rounded-lg transition-colors"
             style={{ color: '#e4e1ed' }}
             onClick={() => setIsEditingName(true)}
             title="Click to rename"
           >
             {workflowName}
-          </h2>
+          </button>
         )}
       </div>
 
       {/* Center: Save status */}
-      <div className="absolute left-1/2 -translate-x-1/2">
+      <div className="absolute left-1/2 -translate-x-1/2 hidden xl:block">
         {lastSaved && !isSaving && !dirty && (
           <span
             className="flex items-center gap-1.5 text-xs px-3 py-1 rounded-full"

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useEffect } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { 
   ReactFlow, 
   MiniMap, 
@@ -61,10 +62,10 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
   const { 
     nodes, edges, onNodesChange, onEdgesChange,
     onConnect: storeOnConnect,
-    addNode, removeNode, setSelectedNodes,
+    addNode, setSelectedNodes,
     undo, redo, setNodesAndEdges,
     previewRunId, previewGraph, setPreviewRun, applyPreview
-  } = useWorkflowStore();
+  } = useWorkflowStore(useShallow(s => ({nodes:s.nodes,edges:s.edges,onNodesChange:s.onNodesChange,onEdgesChange:s.onEdgesChange,onConnect:s.onConnect,addNode:s.addNode,setSelectedNodes:s.setSelectedNodes,undo:s.undo,redo:s.redo,setNodesAndEdges:s.setNodesAndEdges,previewRunId:s.previewRunId,previewGraph:s.previewGraph,setPreviewRun:s.setPreviewRun,applyPreview:s.applyPreview})));
 
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const { screenToFlowPosition } = useReactFlow();
@@ -91,17 +92,24 @@ function CanvasContent({ workflowName = "Workflow", isRunning = false }: Workflo
     addNode(type, position);
   }, [screenToFlowPosition, addNode]);
 
-  const onNodesDelete = useCallback((deleted: any[]) => {
-    deleted.forEach((node) => removeNode(node.id));
-  }, [removeNode]);
-
   const handleSelectionChange = useCallback((params: any) => {
     setSelectedNodes(params.nodes.map((n: any) => n.id));
   }, [setSelectedNodes]);
 
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.matches('input, textarea, select, [contenteditable="true"]')) return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
+      if (event.key.toLowerCase() === 'y') { event.preventDefault(); redo(); }
+    };
+    window.addEventListener('keydown', handleKey); return () => window.removeEventListener('keydown', handleKey);
+  }, [undo, redo]);
+
   return (
     <div
-      className="flex-1 h-full w-full relative"
+      className="flex-1 min-w-0 h-full w-full relative"
       ref={reactFlowWrapper}
       style={{ background: 'var(--nf-bg)' }}
     >

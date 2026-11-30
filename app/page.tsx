@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element -- Legacy thumbnails are displayed directly from their storage URLs. */
 "use client";
 
 import { useUser, useClerk } from "@clerk/nextjs";
@@ -19,7 +20,7 @@ const TEMPLATES = [
       { id: "n-vid",    type: "uploadVideo",    data: { executionState: "idle" },                                                                                  position: { x: 40,  y: 260 } },
       { id: "n-frame",  type: "extractFrame",   data: { timestamp: "0:03", executionState: "idle" },                                                               position: { x: 360, y: 260 } },
       { id: "n-sys",    type: "text",           data: { text: "You are a visual content analyst. Analyze the provided image and video frame in detail.", executionState: "idle" }, position: { x: 40, y: 480 } },
-      { id: "n-llm1",   type: "llm",            data: { model: "meta-llama/llama-4-scout-17b-16e-instruct", system_prompt: "You are a visual content analyst.", executionState: "idle" }, position: { x: 680, y: 160 } },
+      { id: "n-llm1",   type: "llm",            data: { model: "meta-llama/llama-4-scout-17b-16e-instruct", system_prompt: "You are a visual content analyst.", user_message: "Describe the connected images in detail.", executionState: "idle" }, position: { x: 680, y: 160 } },
       { id: "n-task",   type: "text",           data: { text: "Write an engaging LinkedIn post based on the visual analysis above. Include relevant hashtags.", executionState: "idle" }, position: { x: 680, y: 440 } },
       { id: "n-llm2",   type: "llm",            data: { model: "llama-3.3-70b-versatile", system_prompt: "You are a LinkedIn content expert. Write viral, engaging posts.", executionState: "idle" }, position: { x: 1020, y: 280 } },
     ],
@@ -40,7 +41,7 @@ const TEMPLATES = [
     nodes: [
       { id: "t-img",   type: "uploadImage", data: { executionState: "idle" },                                                                                   position: { x: 40,  y: 80  } },
       { id: "t-sys",   type: "text",        data: { text: "You are an expert at writing viral Twitter/X content. Analyze the provided image deeply.", executionState: "idle" }, position: { x: 40,  y: 280 } },
-      { id: "t-llm1",  type: "llm",         data: { model: "meta-llama/llama-4-scout-17b-16e-instruct", system_prompt: "You are a Twitter content strategist.", executionState: "idle" }, position: { x: 400, y: 160 } },
+      { id: "t-llm1",  type: "llm",         data: { model: "meta-llama/llama-4-scout-17b-16e-instruct", system_prompt: "You are a Twitter content strategist.", user_message: "Analyze the connected image for a Twitter thread.", executionState: "idle" }, position: { x: 400, y: 160 } },
       { id: "t-task",  type: "text",        data: { text: "Write a 5-tweet thread based on the analysis. Start with a hook, end with a CTA. Number each tweet.", executionState: "idle" }, position: { x: 400, y: 400 } },
       { id: "t-llm2",  type: "llm",         data: { model: "llama-3.3-70b-versatile", system_prompt: "You are a Twitter growth expert. Polish the thread to make it viral.", executionState: "idle" }, position: { x: 760, y: 270 } },
     ],
@@ -128,12 +129,12 @@ export default function Dashboard() {
   const handleRename = async (id: string) => {
     const res = await fetch(`/api/workflows/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: editName, revision: workflows.find(w => w.id === id)?.revision }) });
     if (res.ok) { const saved = await res.json();setWorkflows(ws => ws.map(w => (w.id === id ? { ...w, name: editName, revision: saved.revision, updatedAt: saved.updatedAt } : w))); setEditingId(null); }
-    else toast.error("Rename failed");
+    else toast.error(await responseError(res));
   };
 
   if (!isLoaded || !isSignedIn) return null;
 
-  const sortLabels: Record<SortKey, string> = { updated_desc: "Last viewed", updated_asc: "First viewed", name_asc: "Name A–Z" };
+  const sortLabels: Record<SortKey, string> = { updated_desc: "Recently edited", updated_asc: "Oldest edited", name_asc: "Name A–Z" };
 
   const sorted = [...workflows]
     .filter(w => w.name.toLowerCase().includes(search.toLowerCase()))
@@ -147,7 +148,7 @@ export default function Dashboard() {
     <div style={{ minHeight: "100vh", background: "#0a0a0a", color: "white", fontFamily: "Inter, system-ui, sans-serif" }}>
 
       {/* ── Hero ── */}
-      <div style={{ position: "relative", padding: "52px 64px 60px", overflow: "hidden", borderBottom: "1px solid #161616" }}>
+      <div style={{ position: "relative", padding: "40px clamp(16px, 5vw, 64px)", overflow: "hidden", borderBottom: "1px solid #161616" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 40 }}>
           <div style={{ width: 38, height: 38, borderRadius: 11, background: "#2563eb", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 20px rgba(37,99,235,0.4)" }}>
             <Workflow style={{ width: 18, height: 18, color: "white" }} />
@@ -169,7 +170,7 @@ export default function Dashboard() {
         </div>
 
         {/* Floating cards — larger, with icons */}
-        <div style={{ position: "absolute", right: 80, top: 50, width: 380, height: 240, pointerEvents: "none" }}>
+        <div className="hidden lg:block" style={{ position: "absolute", right: 80, top: 50, width: 380, height: 240, pointerEvents: "none" }}>
           <FloatingCard label="Upload Image" Icon={Image}    color="#ffffff" style={{ top: 0,   left: 60,  transform: "rotate(-5deg)", opacity: 0.75 }} />
           <FloatingCard label="LLM"          Icon={Brain}    color="#ffffff" style={{ top: 20,  left: 160, transform: "rotate(3deg)",  opacity: 0.9  }} />
           <FloatingCard label="Crop Image"   Icon={Scissors} color="#ffffff" style={{ top: 130, left: 20,  transform: "rotate(2deg)",  opacity: 0.8  }} />
@@ -177,7 +178,7 @@ export default function Dashboard() {
       </div>
 
       {/* ── Tab bar ── */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 64px", height: 54, borderBottom: "1px solid #161616", position: "sticky", top: 0, background: "#0a0a0a", zIndex: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 clamp(12px, 4vw, 64px)", minHeight: 54, flexWrap: "wrap", gap: 8, borderBottom: "1px solid #161616", position: "sticky", top: 0, background: "#0a0a0a", zIndex: 10 }}>
         <div style={{ display: "flex", gap: 4 }}>
           {(["projects", "templates"] as const).map(tab => (
             <button key={tab} onClick={() => setActiveTab(tab)}
@@ -185,11 +186,11 @@ export default function Dashboard() {
             >{tab}</button>
           ))}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="flex-wrap" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7, background: "#111", border: "1px solid #1f1f1f", borderRadius: 8, padding: "6px 12px" }}>
             <Search style={{ width: 13, height: 13, color: "#444" }} />
             <input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)}
-              style={{ background: "none", border: "none", outline: "none", color: "white", fontSize: 13, width: 140, fontFamily: "inherit" }} />
+              style={{ background: "none", border: "none", outline: "none", color: "white", fontSize: 13, width: "clamp(60px, 12vw, 140px)", fontFamily: "inherit" }} />
           </div>
 
           {/* Sort dropdown */}
@@ -221,13 +222,13 @@ export default function Dashboard() {
       {loadError && <p role="alert" className="px-4 py-2 text-red-300">{loadError} <button onClick={() => window.location.reload()}>Retry</button></p>}
       {nextCursor && <button className="nf-btn-ghost mx-4" onClick={() => { void loadMore(); }}>Load more workflows</button>}
       {/* ── Content ── */}
-      <div style={{ padding: "36px 64px 80px" }} onClick={() => setShowSort(false)}>
+      <div style={{ padding: "32px clamp(16px, 5vw, 64px) 60px" }} onClick={() => setShowSort(false)}>
 
         {/* Templates */}
         {activeTab === "templates" && (
           <div>
             <p style={{ fontSize: 13, color: "#444", margin: "0 0 24px" }}>Pre-built workflows with all nodes connected — just add your files and run.</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(380px, 1fr))", gap: 18 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))", gap: 18 }}>
               {TEMPLATES.map(tpl => <TemplateCard key={tpl.id} tpl={tpl} onCreate={createWorkflow} />)}
             </div>
           </div>
@@ -256,7 +257,7 @@ export default function Dashboard() {
             {!loading && sorted.length === 0 && search && (
               <div style={{ gridColumn: "1/-1", textAlign: "center", color: "#333", fontSize: 14, paddingTop: 48 }}>No workflows match &quot;{search}&quot;</div>
             )}
-            {!loading && workflows.length === 0 && !search && (
+            {!loading && !loadError && workflows.length === 0 && !search && (
               <div style={{ gridColumn: "1/-1", textAlign: "center", color: "#333", fontSize: 14, paddingTop: 48 }}>No workflows yet — use Templates to get started.</div>
             )}
           </div>
@@ -298,10 +299,10 @@ function WorkflowCard({ wf, editingId, editName, setEditingId, setEditName, hand
   const [hover, setHover] = useState(false);
   return (
     <div style={{ display: "flex", flexDirection: "column", cursor: "pointer" }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div onClick={onClick} style={{ aspectRatio: "4/3", background: hover ? "#181818" : "#111", border: `1px solid ${hover ? "#2a2a2a" : "#1a1a1a"}`, borderBottom: "none", borderRadius: "12px 12px 0 0", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", transition: "background 0.2s" }}>
+      <div role="link" tabIndex={0} aria-label={`Open ${wf.name}`} onKeyDown={e => { if (e.key === "Enter") onClick(); }} onClick={onClick} style={{ aspectRatio: "4/3", background: hover ? "#181818" : "#111", border: `1px solid ${hover ? "#2a2a2a" : "#1a1a1a"}`, borderBottom: "none", borderRadius: "12px 12px 0 0", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", transition: "background 0.2s" }}>
         <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.04) 1px, transparent 1px)", backgroundSize: "20px 20px" }} />
         {wf.thumbnail ? <img src={wf.thumbnail} alt={wf.name} style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", inset: 0 }} /> : <Workflow style={{ width: 24, height: 24, color: "#2a2a2a", position: "relative" }} />}
-        <button onClick={(e) => handleDelete(wf.id, e)} style={{ position: "absolute", top: 8, right: 8, opacity: hover ? 1 : 0, background: "rgba(239,68,68,0.85)", border: "none", borderRadius: 7, padding: 5, cursor: "pointer", display: "flex", alignItems: "center", transition: "opacity 0.15s" }}>
+        <button aria-label={`Delete ${wf.name}`} onClick={(e) => handleDelete(wf.id, e)} style={{ position: "absolute", top: 8, right: 8, opacity: hover ? 1 : 0, background: "rgba(239,68,68,0.85)", border: "none", borderRadius: 7, padding: 5, cursor: "pointer", display: "flex", alignItems: "center", transition: "opacity 0.15s" }}>
           <Trash2 style={{ width: 11, height: 11, color: "white" }} />
         </button>
       </div>
@@ -310,7 +311,7 @@ function WorkflowCard({ wf, editingId, editName, setEditingId, setEditName, hand
           <input type="text" value={editName} autoFocus onChange={e => setEditName(e.target.value)} onBlur={() => handleRename(wf.id)} onKeyDown={e => e.key === "Enter" && handleRename(wf.id)}
             style={{ width: "100%", background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 6, padding: "2px 6px", fontSize: 13, color: "white", outline: "none", fontFamily: "inherit" }} onClick={e => e.stopPropagation()} />
         ) : (
-          <div style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }} onClick={e => { e.stopPropagation(); setEditingId(wf.id); setEditName(wf.name); }}>
+          <div role="button" tabIndex={0} aria-label={`Rename ${wf.name}`} onKeyDown={e => { if (e.key === "Enter") { setEditingId(wf.id); setEditName(wf.name); } }} style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }} onClick={e => { e.stopPropagation(); setEditingId(wf.id); setEditName(wf.name); }}>
             <span style={{ fontSize: 13, fontWeight: 600, color: "white", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{wf.name}</span>
             {hover && <FileEdit style={{ width: 11, height: 11, color: "#444", flexShrink: 0 }} />}
           </div>

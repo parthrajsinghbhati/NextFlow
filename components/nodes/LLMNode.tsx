@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element -- Canvas media uses bounded CDN URLs and native aspect ratios; avoid proxying through the web process. */
 'use client';
 import { useEffect, useRef } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
@@ -15,7 +16,9 @@ const SIZE_OPTIONS = [
 ];
 
 export function LLMNode({ id, data }: NodeProps) {
-  const { updateNodeData, removeNode, runWorkflow } = useWorkflowStore();
+  const updateNodeData = useWorkflowStore(s => s.updateNodeData);
+  const removeNode = useWorkflowStore(s => s.removeNode);
+  const runWorkflow = useWorkflowStore(s => s.runWorkflow);
   const outputRef = useRef<HTMLDivElement>(null);
 
   const model          = (data.model as string) || 'llama-3.1-8b-instant';
@@ -97,6 +100,7 @@ export function LLMNode({ id, data }: NodeProps) {
         </div>
 
         <button
+          aria-label="Delete node"
           onClick={() => removeNode(id)}
           style={{
             background: 'none', border: 'none', cursor: 'pointer',
@@ -114,7 +118,7 @@ export function LLMNode({ id, data }: NodeProps) {
       <select
         value={model}
         onChange={(e) => updateNodeData(id, { model: e.target.value, output: undefined, error: undefined })}
-        className="nf-select"
+        aria-label="Node setting" className="nf-select"
         style={{ marginBottom: '8px' }}
       >
         <optgroup label="Fast (Text)">
@@ -144,7 +148,7 @@ export function LLMNode({ id, data }: NodeProps) {
               const opt = SIZE_OPTIONS.find(o => o.label === e.target.value);
               if (opt) updateNodeData(id, { img_width: opt.w, img_height: opt.h });
             }}
-            className="nf-select"
+            aria-label="Node setting" className="nf-select"
             style={{ flex: 1, fontSize: '11px', padding: '4px 8px' }}
           >
             {SIZE_OPTIONS.map(o => <option key={o.label} value={o.label}>{o.label}</option>)}

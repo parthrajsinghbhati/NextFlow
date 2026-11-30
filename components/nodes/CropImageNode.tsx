@@ -1,9 +1,12 @@
+/* eslint-disable @next/next/no-img-element -- Canvas media uses bounded CDN URLs and native aspect ratios; avoid proxying through the web process. */
 import { Handle, Position, NodeProps, useEdges } from '@xyflow/react';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { X, Crop, Play, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 
 export function CropImageNode({ id, data }: NodeProps) {
-  const { updateNodeData, removeNode, runWorkflow } = useWorkflowStore();
+  const updateNodeData = useWorkflowStore(s => s.updateNodeData);
+  const removeNode = useWorkflowStore(s => s.removeNode);
+  const runWorkflow = useWorkflowStore(s => s.runWorkflow);
   const edges = useEdges();
 
   const executionState = data.executionState as string;

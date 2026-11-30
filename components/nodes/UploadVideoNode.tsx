@@ -6,7 +6,8 @@ import { useWorkflowStore } from '@/store/workflowStore';
 import { X, Video as VideoIcon, Upload, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 
 export function UploadVideoNode({ id, data }: NodeProps) {
-  const { updateNodeData, removeNode } = useWorkflowStore();
+  const updateNodeData = useWorkflowStore(s => s.updateNodeData);
+  const removeNode = useWorkflowStore(s => s.removeNode);
   const videoUrl = (data.video_url as string) || '';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading]   = useState(false);
@@ -93,6 +94,8 @@ export function UploadVideoNode({ id, data }: NodeProps) {
       {!videoUrl && !uploading ? (
         <div
           className="nf-upload-area nodrag"
+          role="button" tabIndex={0} aria-label="Choose media file"
+          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInputRef.current?.click(); } }}
           onDrop={handleDrop}
           onDragOver={(e) => e.preventDefault()}
           onClick={() => fileInputRef.current?.click()}

@@ -11,6 +11,7 @@ const MAX_WIDTH = 560;
 const DEFAULT_WIDTH = 300;
 
 import { RunHistoryItem } from "./RunHistoryItem";
+import { responseError } from "@/lib/runClient";
 
 export function RightSidebar() {
   const workflowId          = useWorkflowStore(s => s.workflowId);
@@ -25,6 +26,7 @@ export function RightSidebar() {
   const [expandedRuns, setExpandedRuns]   = useState<Record<string, boolean>>({});
   const [width, setWidth]                 = useState(DEFAULT_WIDTH);
   const [isCollapsed, setIsCollapsed]     = useState(false);
+  useEffect(() => { if (window.matchMedia('(max-width: 900px)').matches) setIsCollapsed(true); }, []);
   const isResizing  = useRef(false);
   const startX      = useRef(0);
   const startWidth  = useRef(DEFAULT_WIDTH);
@@ -41,19 +43,32 @@ export function RightSidebar() {
   }, [workflowId]);
   const loadMore = async () => {
     if (!nextCursor) return;
+    try {
     const res = await fetch(`/api/history?workflowId=${workflowId}&cursor=${nextCursor}`);
     if (!res.ok) { setHistoryError('Could not load more runs'); return; }
     const data = await res.json();
     if (useWorkflowStore.getState().workflowId !== workflowId) return;
     setRuns(previous => [...previous, ...data.items.filter((r: any) => !previous.some(p => p.id === r.id))]); setNextCursor(data.nextCursor);
+    } catch { setHistoryError('Could not load older runs. Please retry.'); }
   };
   const loadDetails = async (run: any) => {
+    try {
     const response = await fetch(`/api/runs/${run.id}`, { cache: 'no-store' });
     if (!response.ok) { setHistoryError('Could not load run details'); return null; }
     const detail = await response.json();
     if (useWorkflowStore.getState().workflowId !== workflowId) return null;
     setRuns(previous => previous.map(r => r.id === run.id ? detail : r));
     return detail;
+    } catch { setHistoryError('Could not load run details. Please retry.'); return null; }
+  };
+  const deleteRun = async (run: any) => {
+    if (!confirm('Delete this run and its recorded results?')) return;
+    try {
+      const response = await fetch(`/api/runs/${run.id}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error(await responseError(response));
+      if (previewRunId === run.id) preview(null);
+      setRuns(previous => previous.filter(r => r.id !== run.id));
+    } catch (error) { setHistoryError(error instanceof Error ? error.message : 'Could not delete run'); }
   };
   const setPreviewRun = async (run: any) => {
     if (!run) { preview(null); return; }
@@ -102,6 +117,7 @@ export function RightSidebar() {
     return () => {
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
+      if (isResizing.current) { document.body.style.cursor = ''; document.body.style.userSelect = ''; }
     };
   }, []);
 
@@ -122,13 +138,18 @@ export function RightSidebar() {
 
   return (
     <div
-      className="h-full flex flex-row z-10 flex-shrink-0 relative"
+      className={`nf-history-sidebar h-full flex flex-row z-10 flex-shrink-0 relative ${isCollapsed ? "" : "nf-history-open"}`}
       style={sidebarStyle}
     >
       {/* Resize handle */}
       {!isCollapsed && (
         <div
           className="absolute left-0 top-0 h-full w-1.5 cursor-col-resize z-20 flex items-center justify-center group"
+          role="separator"
+          aria-label="Resize run history"
+          aria-orientation="vertical"
+          tabIndex={0}
+          onKeyDown={event => { if (event.key === "ArrowLeft") setWidth(w => Math.min(MAX_WIDTH, w + 20)); if (event.key === "ArrowRight") setWidth(w => Math.max(MIN_WIDTH, w - 20)); }}
           onMouseDown={onMouseDown}
           title="Drag to resize"
         >
@@ -183,6 +204,8 @@ export function RightSidebar() {
             <button
               onClick={() => setIsCollapsed(!isCollapsed)}
               className="nf-btn-icon"
+              aria-label={isCollapsed ? "Expand run history" : "Collapse run history"}
+              aria-expanded={!isCollapsed}
               title={isCollapsed ? "Expand" : "Collapse"}
               style={{ padding: '5px' }}
             >
@@ -234,6 +257,7 @@ export function RightSidebar() {
                     toggleRun={toggleRun}
                     previewRunId={previewRunId}
                     setPreviewRun={setPreviewRun}
+                    onDelete={deleteRun}
                   />
                 );
               })

@@ -52,9 +52,10 @@ interface RunHistoryItemProps {
   toggleRun: (run: any) => void;
   previewRunId: string | null;
   setPreviewRun: (run: any) => void;
+  onDelete: (run: any) => void;
 }
 
-export function RunHistoryItem({ run, idx, totalRuns, isExpanded, toggleRun, previewRunId, setPreviewRun }: RunHistoryItemProps) {
+export function RunHistoryItem({ run, idx, totalRuns, isExpanded, toggleRun, previewRunId, setPreviewRun, onDelete }: RunHistoryItemProps) {
   const executions  = run.executions || [];
   const duration    = calcDuration(executions, run.status);
   const passed      = passedNodes(run);
@@ -79,6 +80,8 @@ export function RunHistoryItem({ run, idx, totalRuns, isExpanded, toggleRun, pre
       <div
         className="px-3 py-2.5 flex items-start gap-2.5 cursor-pointer transition-colors"
         style={{ background: 'transparent' }}
+        role="button" tabIndex={0} aria-expanded={isExpanded}
+        onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); toggleRun(run); } }}
         onClick={() => toggleRun(run)}
         onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.background = 'rgba(255,255,255,0.03)'; }}
         onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.background = 'transparent'; }}
@@ -96,9 +99,10 @@ export function RunHistoryItem({ run, idx, totalRuns, isExpanded, toggleRun, pre
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold" style={{ color: '#e4e1ed' }}>
-              Run #{totalRuns - idx}
+              Run {run.id.slice(0, 8)}
             </span>
             <div className="flex items-center gap-1.5 flex-shrink-0">
+              {!['pending','running'].includes(run.status) && <button className="nf-btn-icon" aria-label="Delete run" title="Delete run" onClick={event => { event.stopPropagation(); onDelete(run); }}>×</button>}
               {duration && (
                 <span
                   className="flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded"

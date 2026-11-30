@@ -483,3 +483,20 @@ html, body {
   background-size: 200% 100%;
   animation: shimmer 2s ease-in-out infinite;
 }
+
+/* Keyboard and narrow-screen affordances. */
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 3px;
+}
+@media (max-width: 900px) {
+  .nf-left-sidebar { width: 64px !important; }
+  .nf-palette-detail { display: none; }
+  .nf-left-sidebar button { padding: 10px 5px; justify-content: center; }
+  .nf-history-open { position: absolute !important; right: 0; top: 0; bottom: 0; width: min(300px, calc(100vw - 64px)) !important; z-index: 30; }
+  .nf-workflow-header { flex-wrap: wrap; gap: 8px; padding: 8px; }
+  .nf-workflow-header > div { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

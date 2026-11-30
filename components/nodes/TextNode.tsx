@@ -4,7 +4,8 @@ import { useWorkflowStore } from '@/store/workflowStore';
 import { X, CheckCircle, AlertCircle, Type } from 'lucide-react';
 
 export function TextNode({ id, data }: NodeProps) {
-  const { updateNodeData, removeNode } = useWorkflowStore();
+  const updateNodeData = useWorkflowStore(s => s.updateNodeData);
+  const removeNode = useWorkflowStore(s => s.removeNode);
   const text = (data.text as string) || '';
   const executionState = data.executionState as string;
   const isPending = executionState === 'pending';
@@ -58,6 +59,7 @@ export function TextNode({ id, data }: NodeProps) {
           {isError   && <AlertCircle style={{ width: 12, height: 12, color: '#ef4444' }} />}
         </div>
         <button
+          aria-label="Delete node"
           onClick={() => removeNode(id)}
           style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.3)', padding: '3px', borderRadius: '5px', display: 'flex', alignItems: 'center' }}
           onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = '#f87171'; }}
