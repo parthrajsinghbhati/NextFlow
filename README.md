@@ -6,7 +6,7 @@ Runs execute inside the Next.js app using post-response work, with progress save
 
 ## Setup
 
-Use Node.js **22.12 or later**, npm, and PostgreSQL. Create Clerk, Cloudinary, and Groq accounts for the features you use. Text-only source-node workflows need neither Cloudinary nor a generation API key.
+Use Node.js **22.x (22.12 or later)**, npm, and PostgreSQL. Create Clerk, Cloudinary, and Groq accounts for the features you use. Text-only source-node workflows need neither Cloudinary nor a generation API key.
 
 ```sh
 npm ci
@@ -73,7 +73,7 @@ An existing database created with `db push` needs the one-time baseline procedur
 
 One-time configuration:
 
-1. Use Node.js 22.12+ and enable Vercel Fluid compute, with 300-second functions supported. The run and reconnect routes declare that limit in code.
+1. Use Node.js 22.x (22.12+) and enable Vercel Fluid compute, with 300-second functions supported. The run and reconnect routes declare that limit in code.
 2. Keep existing provider/authentication secrets. Add `CRON_SECRET` for the daily cleanup route and `CLERK_WEBHOOK_SIGNING_SECRET` if not already configured.
 3. In Clerk, subscribe `https://YOUR_APP/api/webhooks/clerk` to `user.deleted`.
 4. Disable the retired unsigned Cloudinary preset and verify authenticated uploads are permitted.
