@@ -12,13 +12,14 @@ const NODE_TYPE_COLORS: Record<string, { color: string; bg: string; border: stri
   imageGen:     { color: '#e879f9', bg: 'rgba(232,121,249,0.1)',  border: 'rgba(232,121,249,0.2)',  label: 'Image Gen',    Icon: Zap },
 };
 
-export function NodeExecutionItem({ exec, label, isLast }: { exec: any; label: string; isLast: boolean }) {
+export function NodeExecutionItem({ exec, label, isLast, detailsLoaded=true }: { exec: any; label: string; isLast: boolean; detailsLoaded?: boolean }) {
   const getNodeDuration = (exec: any) => {
     if (!exec.startedAt || !exec.completedAt) return null;
     return ((new Date(exec.completedAt).getTime() - new Date(exec.startedAt).getTime()) / 1000).toFixed(2);
   };
 
   const formatOutput = (exec: any) => {
+    if(!detailsLoaded)return {type:'text',text:'Loading result…'};
     const out = exec.outputData?.output;
     if (!out) return { type: 'text', text: 'No output generated' };
     if (out === '[base64 image]') return { type: 'image', text: 'Image output' };
@@ -39,11 +40,11 @@ export function NodeExecutionItem({ exec, label, isLast }: { exec: any; label: s
 
   const statusColor =
     exec.status === 'completed' ? '#10b981' :
-    exec.status === 'failed'    ? '#ef4444' : '#f59e0b';
+    ['failed','blocked','cancelled'].includes(exec.status) ? '#ef4444' : '#f59e0b';
 
   const statusLabel =
     exec.status === 'completed' ? 'done' :
-    exec.status === 'failed'    ? 'error' : 'running';
+    exec.status === 'failed' ? 'error' : exec.status==='blocked'?'blocked':exec.status==='cancelled'?'cancelled':exec.status==='pending'?'pending':'running';
 
   return (
     <div

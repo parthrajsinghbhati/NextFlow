@@ -99,3 +99,20 @@ export const runSchema = z.object({
 
 /** Runtime outputs never belong in a saved graph. Connected inputs are rebuilt for every run. */
 export function cleanGraph(input: unknown): Graph { return graphSchema.parse(input); }
+
+/** Compare executable inputs, not canvas coordinates or JSON object-key order. */
+export function executionGraphKey(graph: Graph): string {
+  const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable) :
+    value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,item])=>[key,stable(item)])) : value;
+  const inputs = new Map<string,{target:string;handle:string;sources:string[]}>();
+  for(const edge of graph.edges) {
+    const key=JSON.stringify([edge.target,edge.targetHandle]);
+    if(!inputs.has(key)) inputs.set(key,{target:edge.target,handle:edge.targetHandle,sources:[]});
+    // Image input order is meaningful. Preserve it within each input port.
+    inputs.get(key)!.sources.push(edge.source);
+  }
+  return JSON.stringify(stable({
+    nodes:graph.nodes.map(({id,type,data})=>({id,type,data})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0),
+    inputs:[...inputs.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,input])=>input),
+  }));
+}

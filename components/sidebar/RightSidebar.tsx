@@ -12,6 +12,7 @@ const DEFAULT_WIDTH = 300;
 
 import { RunHistoryItem } from "./RunHistoryItem";
 import { responseError } from "@/lib/runClient";
+import {acceptRunDetails,hasCurrentRunDetails,mergeRunSummary} from '@/lib/runHistory';
 
 export function RightSidebar() {
   const workflowId          = useWorkflowStore(s => s.workflowId);
@@ -24,6 +25,8 @@ export function RightSidebar() {
   const [historyError, setHistoryError] = useState('');
   const [runs, setRuns]                   = useState<any[]>([]);
   const [expandedRuns, setExpandedRuns]   = useState<Record<string, boolean>>({});
+  const expandedRef=useRef<Record<string,boolean>>({});
+  const details=useRef(new Map<string,any>());
   const [width, setWidth]                 = useState(DEFAULT_WIDTH);
   const [isCollapsed, setIsCollapsed]     = useState(false);
   useEffect(() => { if (window.matchMedia('(max-width: 900px)').matches) setIsCollapsed(true); }, []);
@@ -31,6 +34,22 @@ export function RightSidebar() {
   const startX      = useRef(0);
   const startWidth  = useRef(DEFAULT_WIDTH);
 
+  const loadDetails = useCallback(async (run: any) => {
+    try {
+      const response=await fetch(`/api/runs/${run.id}`,{cache:'no-store'});
+      if(!response.ok)throw new Error('Could not load run details');
+      const detail=await response.json();
+      if(useWorkflowStore.getState().workflowId!==workflowId)return null;
+      const cached=details.current.get(run.id);
+      if(!acceptRunDetails(detail,cached))return cached;
+      const loaded={...detail,detailsLoaded:true};details.current.set(run.id,loaded);
+      setRuns(previous=>previous.map(r=>r.id===run.id&&acceptRunDetails(loaded,r)?loaded:r));
+      return loaded;
+    }catch{
+      if(useWorkflowStore.getState().workflowId===workflowId)setHistoryError('Could not load run details. Please retry.');
+      return null;
+    }
+  },[workflowId]);
   const fetchHistory = useCallback(async () => {
     if (!workflowId || document.hidden) return;
     try {
@@ -38,9 +57,13 @@ export function RightSidebar() {
       if (!res.ok) throw new Error('Could not load history');
       const data = await res.json();
       if (useWorkflowStore.getState().workflowId !== workflowId) return;
-      setRuns(data.items); setNextCursor(data.nextCursor); setHistoryError('');
+      setRuns(data.items.map((run:any)=>mergeRunSummary(run,details.current.get(run.id))));
+      setNextCursor(data.nextCursor); setHistoryError('');
+      const visible=new Set(data.items.map((run:any)=>run.id));
+      for(const id of details.current.keys())if(!visible.has(id))details.current.delete(id);
+      for(const run of data.items)if(expandedRef.current[run.id]&&!hasCurrentRunDetails(run,details.current.get(run.id)))void loadDetails(run);
     } catch { if (useWorkflowStore.getState().workflowId === workflowId) setHistoryError('Could not load history. Use Refresh to retry.'); }
-  }, [workflowId]);
+  }, [workflowId,loadDetails]);
   const loadMore = async () => {
     if (!nextCursor) return;
     try {
@@ -51,22 +74,13 @@ export function RightSidebar() {
     setRuns(previous => [...previous, ...data.items.filter((r: any) => !previous.some(p => p.id === r.id))]); setNextCursor(data.nextCursor);
     } catch { setHistoryError('Could not load older runs. Please retry.'); }
   };
-  const loadDetails = async (run: any) => {
-    try {
-    const response = await fetch(`/api/runs/${run.id}`, { cache: 'no-store' });
-    if (!response.ok) { setHistoryError('Could not load run details'); return null; }
-    const detail = await response.json();
-    if (useWorkflowStore.getState().workflowId !== workflowId) return null;
-    setRuns(previous => previous.map(r => r.id === run.id ? detail : r));
-    return detail;
-    } catch { setHistoryError('Could not load run details. Please retry.'); return null; }
-  };
   const deleteRun = async (run: any) => {
     if (!confirm('Delete this run and its recorded results?')) return;
     try {
       const response = await fetch(`/api/runs/${run.id}`, { method: 'DELETE' });
       if (!response.ok) throw new Error(await responseError(response));
       if (previewRunId === run.id) preview(null);
+      details.current.delete(run.id);
       setRuns(previous => previous.filter(r => r.id !== run.id));
     } catch (error) { setHistoryError(error instanceof Error ? error.message : 'Could not delete run'); }
   };
@@ -75,6 +89,7 @@ export function RightSidebar() {
     const detail = await loadDetails(run); if (detail) preview(detail);
   };
   useEffect(() => {
+    details.current.clear();expandedRef.current={};
     setRuns([]); setExpandedRuns({}); setNextCursor(null);
     void fetchHistory();
     const refresh = () => { if (!document.hidden) void fetchHistory(); };
@@ -122,7 +137,8 @@ export function RightSidebar() {
   }, []);
 
   const toggleRun = (run: any) => {
-    const expand = !expandedRuns[run.id];
+    const expand = !expandedRef.current[run.id];
+    expandedRef.current={...expandedRef.current,[run.id]:expand};
     setExpandedRuns(previous => ({ ...previous, [run.id]: expand }));
     if (expand) void loadDetails(run);
   };

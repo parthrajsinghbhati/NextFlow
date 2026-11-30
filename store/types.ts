@@ -14,7 +14,7 @@ export interface WorkflowState {
   nodes:AppNode[];edges:Edge[];workflowId:string;workflowHistory:WorkflowHistoryEntry[];
   selectedNodes:string[];undoStack:Snapshot[];redoStack:Snapshot[];
   previewRunId:string|null;previewGraph:Snapshot|null;lastRunCompletedAt:number|null;
-  isRunning:boolean;activeRunId:string|null;runError:string|null;
+  isRunning:boolean;activeRunId:string|null;runError:string|null;runNotice:string|null;
   onNodesChange:OnNodesChange<AppNode>;onEdgesChange:OnEdgesChange;onConnect:OnConnect;
   addNode:(type:string,position:{x:number;y:number},id?:string,data?:Record<string,unknown>)=>void;
   updateNodeData:(nodeId:string,data:Record<string,unknown>)=>void;

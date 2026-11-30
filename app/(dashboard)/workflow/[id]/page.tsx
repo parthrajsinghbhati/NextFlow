@@ -17,7 +17,7 @@ import {useClerk} from '@clerk/nextjs';
 import toast from 'react-hot-toast';
 
 export default function WorkflowPage() {
-  const {nodes,edges,isRunning,runError,runWorkflow,cancelRun}=useWorkflowStore(useShallow(s=>({nodes:s.nodes,edges:s.edges,isRunning:s.isRunning,runError:s.runError,runWorkflow:s.runWorkflow,cancelRun:s.cancelRun})));
+  const {nodes,edges,isRunning,runError,runNotice,runWorkflow,cancelRun}=useWorkflowStore(useShallow(s=>({nodes:s.nodes,edges:s.edges,isRunning:s.isRunning,runError:s.runError,runNotice:s.runNotice,runWorkflow:s.runWorkflow,cancelRun:s.cancelRun})));
   const [loading,setLoading]=useState(true),[loadedId,setLoadedId]=useState('');
   const [workflowName,setWorkflowName]=useState('Untitled Workflow');
   const [isEditingName,setIsEditingName]=useState(false),[isSaving,setIsSaving]=useState(false);
@@ -122,6 +122,7 @@ export default function WorkflowPage() {
         />
 
 
+        {runNotice && <div role="status" className="px-4 py-2 text-sm text-amber-200 bg-amber-950">{runNotice}</div>}
         {(validationError||runError) && <div role="alert" className="px-4 py-2 text-sm text-red-300 bg-red-950">{validationError?`Fix this workflow before saving or running: ${validationError}`:runError}</div>}
         <div className="flex flex-1 overflow-hidden relative">
           <LeftSidebar />

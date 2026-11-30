@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { graphSchema, planGraph, canConnect, runSchema } = require('../lib/workflow/graph.ts');
 const { draftGraphSchema } = require('../lib/workflow/graph.ts');
+const { executionGraphKey } = require('../lib/workflow/graph.ts');
 const node = (id, type='llm', data={}) => ({id,type,data,position:{x:0,y:0}});
 const edge = (id,source,target,targetHandle='user_message') => ({id,source,target,targetHandle});
 test('rejects cycles, dangling edges, duplicate IDs and scalar fan-in', () => {
@@ -54,4 +55,16 @@ test('invalid stored connections can open for repair but cannot pass save or run
  assert.equal(draftGraphSchema.parse(graph).edges[0].id,'bad');
  const result=graphSchema.safeParse(graph);assert.equal(result.success,false);
  assert.match(result.error.issues[0].message,/text output.*images/);
+});
+test('execution matching ignores layout precision, node order and JSON property order',()=>{
+ const original=graphSchema.parse({nodes:[node('text','text',{text:'hello'}),node('llm','llm',{model:'openai/gpt-oss-20b',user_message:'hello'})],edges:[edge('one','text','llm')]});
+ const moved=graphSchema.parse({nodes:[{...original.nodes[1],position:{x:105.08734476890312,y:200},data:{user_message:'hello',model:'openai/gpt-oss-20b'}},original.nodes[0]],edges:[{...original.edges[0],id:'another-id',sourceHandle:'output'}]});
+ assert.equal(executionGraphKey(original),executionGraphKey(moved));
+ const edited=graphSchema.parse({...moved,nodes:moved.nodes.map(n=>n.id==='text'?{...n,data:{text:'different'}}:n)});
+ assert.notEqual(executionGraphKey(original),executionGraphKey(edited));
+});
+test('execution matching preserves image input order and checks model changes',()=>{
+ const graph=graphSchema.parse({nodes:[node('a','uploadImage'),node('b','uploadImage'),node('llm')],edges:[edge('a','a','llm','images'),edge('b','b','llm','images')]});
+ assert.notEqual(executionGraphKey(graph),executionGraphKey({...graph,edges:[...graph.edges].reverse()}));
+ assert.notEqual(executionGraphKey(graph),executionGraphKey({...graph,nodes:graph.nodes.map(n=>n.id==='llm'?{...n,data:{model:'qwen/qwen3.8-27b'}}:n)}));
 });

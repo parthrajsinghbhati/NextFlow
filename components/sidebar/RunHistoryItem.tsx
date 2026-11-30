@@ -172,7 +172,7 @@ export function RunHistoryItem({ run, idx, totalRuns, isExpanded, toggleRun, pre
           {executions.map((exec: any, eIdx: number) => {
             const label  = NODE_TYPE_LABELS[exec.nodeType] ?? exec.nodeType;
             const isLast = eIdx === executions.length - 1;
-            return <NodeExecutionItem key={exec.id} exec={exec} label={label} isLast={isLast} />;
+            return <NodeExecutionItem key={exec.id} exec={exec} label={label} isLast={isLast} detailsLoaded={run.detailsLoaded===true} />;
           })}
         </div>
       )}

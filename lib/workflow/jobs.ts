@@ -75,7 +75,8 @@ export async function processRun(id: string, owner: string, shutdown?: AbortSign
       },
     },signal);
     const latest = await prisma.workflowRun.findUnique({where:{id},select:{cancelRequested:true}});
-    await finishRun(id,owner,latest?.cancelRequested?'cancelled':result.status);
+    const failure=[...result.results.values()].find(node=>node.status==='failed');
+    await finishRun(id,owner,latest?.cancelRequested?'cancelled':result.status,latest?.cancelRequested?'Run cancelled':failure?.error);
   } catch(error) {
     const run = await prisma.workflowRun.findUnique({where:{id},select:{cancelRequested:true}});
     await finishRun(id,owner,run?.cancelRequested?'cancelled':'failed',signal.aborted?'Run cancelled, interrupted, or timed out':error instanceof Error?error.message:'Execution failed');

@@ -64,3 +64,23 @@ test('observing an older graph does not apply its outputs to the current draft',
  try{await store.getState().resumeRun('old');assert.equal(store.getState().nodes[0].data.output,undefined);assert.equal(store.getState().nodes[0].data.text,'draft');}
  finally{global.fetch=originalFetch;}
 });
+test('a failed image node leaves the completed text node green and reports the actual provider error',async()=>{
+ const originalFetch=global.fetch,workflowId=store.getState().workflowId;
+ const text=node('text','what is llm'),image={id:'image',type:'llm',position:{x:400,y:0},data:{model:'pollinations-flux'}};
+ const edges=[{id:'edge',source:'text',target:'image',sourceHandle:'output',targetHandle:'user_message'}];
+ store.getState().setNodesAndEdges([text,image],edges);
+ const error='Image provider balance is exhausted';
+ const stream=[['node_done',{nodeId:'text',status:'success',output:'what is llm'}],['node_done',{nodeId:'image',status:'error',error}],['complete',{status:'failed',error:null}]].map(([event,data])=>`event: ${event}\ndata: ${JSON.stringify({runId:'run',...data})}\n\n`).join('');
+ global.fetch=async url=>url.endsWith('/events?after=0')?new Response(stream):Response.json({workflowId,snapshotNodes:[{...text,position:{x:100.1234567890123,y:0}},image],snapshotEdges:edges,executions:[]});
+ try{
+  await store.getState().resumeRun('run');
+  const state=store.getState();assert.equal(state.nodes[0].data.executionState,'success');assert.equal(state.nodes[0].data.output,'what is llm');assert.equal(state.nodes[1].data.error,error);
+  assert.equal(state.runError,error);assert.equal(state.runNotice,null);assert.equal(state.isRunning,false);
+ }finally{global.fetch=originalFetch;}
+});
+test('reconnecting to a terminal legacy run restores outputs even without node events',async()=>{
+ const originalFetch=global.fetch,workflowId=store.getState().workflowId;
+ global.fetch=async url=>url.endsWith('/events?after=0')?new Response('event: complete\ndata: '+JSON.stringify({runId:'legacy',status:'completed'})+'\n\n'):Response.json({workflowId,snapshotNodes:[node('same','draft')],snapshotEdges:[],executions:[{nodeId:'same',status:'completed',outputData:{output:'draft'}}]});
+ try{await store.getState().resumeRun('legacy');assert.equal(store.getState().nodes[0].data.output,'draft');assert.equal(store.getState().nodes[0].data.executionState,'success');}
+ finally{global.fetch=originalFetch;}
+});

@@ -7,7 +7,7 @@ export async function GET(_req: Request,{params}:Context) {
   const {userId}=await auth(); if(!userId) return new Response('Unauthorized',{status:401});
   try {
     const {id}=await params;
-    const run=await prisma.workflowRun.findFirst({where:{id,workflow:{user:{clerkId:userId,deletedAt:null}}},select:{id:true,workflowId:true,status:true,error:true,createdAt:true,startedAt:true,completedAt:true,snapshotNodes:true,snapshotEdges:true,executions:{orderBy:[{startedAt:'asc'},{id:'asc'}]}}});
+    const run=await prisma.workflowRun.findFirst({where:{id,workflow:{user:{clerkId:userId,deletedAt:null}}},select:{id:true,workflowId:true,status:true,error:true,createdAt:true,updatedAt:true,startedAt:true,completedAt:true,snapshotNodes:true,snapshotEdges:true,executions:{orderBy:[{startedAt:'asc'},{id:'asc'}]}}});
     if(!run) throw new HttpError(404,'Run not found');
     return Response.json(await privateMediaResponse(run,userId),{headers:{'Cache-Control':'private, no-store'}});
   } catch(error){return apiError(error);}

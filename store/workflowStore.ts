@@ -1,7 +1,7 @@
 import {create} from 'zustand';
 import {applyNodeChanges,applyEdgeChanges,addEdge as rfAddEdge,type Edge} from '@xyflow/react';
 import {v4 as uuidv4} from 'uuid';
-import {graphSchema,nodeTypes} from '../lib/workflow/graph';
+import {graphSchema,nodeTypes,executionGraphKey} from '../lib/workflow/graph';
 import {observeRun,responseError} from '../lib/runClient';
 import {executionScope} from '../lib/workflow/engine';
 import {errorMessage} from '../lib/errors';
@@ -21,7 +21,7 @@ function findFreePosition(position:{x:number;y:number},nodes:AppNode[]) {
 }
 export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   nodes:[],edges:[],workflowId:'',workflowHistory:[],selectedNodes:[],undoStack:[],redoStack:[],
-  previewRunId:null,previewGraph:null,lastRunCompletedAt:null,isRunning:false,activeRunId:null,runError:null,
+  previewRunId:null,previewGraph:null,lastRunCompletedAt:null,isRunning:false,activeRunId:null,runError:null,runNotice:null,
   onNodesChange:(changes)=>{
     if(get().previewRunId||get().isRunning)return;
     const state=get();
@@ -84,7 +84,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   setWorkflowId:(workflowId)=>{
     if(get().workflowId===workflowId)return;
     submission++;observation?.abort();observation=null;lastEdit=null;
-    set({workflowId,nodes:[],edges:[],workflowHistory:[],selectedNodes:[],undoStack:[],redoStack:[],previewRunId:null,previewGraph:null,lastRunCompletedAt:null,isRunning:false,activeRunId:null,runError:null});
+    set({workflowId,nodes:[],edges:[],workflowHistory:[],selectedNodes:[],undoStack:[],redoStack:[],previewRunId:null,previewGraph:null,lastRunCompletedAt:null,isRunning:false,activeRunId:null,runError:null,runNotice:null});
   },
   setPreviewRun:run=>{
     if(get().isRunning)return;
@@ -103,7 +103,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   resumeRun:async(runId)=>{
     if(get().isRunning)return;
     const workflowId=get().workflowId,controller=new AbortController();observation?.abort();observation=controller;
-    set({isRunning:true,activeRunId:runId,runError:null,previewRunId:null,previewGraph:null});
+    set({isRunning:true,activeRunId:runId,runError:null,runNotice:null,previewRunId:null,previewGraph:null});
     const current=()=>get().workflowId===workflowId&&observation===controller&&!controller.signal.aborted;
     try {
       const response=await fetch(`/api/runs/${runId}`,{signal:controller.signal,cache:'no-store'});
@@ -113,16 +113,29 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
       if(detail.workflowId!==workflowId)throw new Error('This run belongs to another workflow');
       const original=graphSchema.parse({nodes:detail.snapshotNodes,edges:detail.snapshotEdges});
       const draft=graphSchema.parse({nodes:get().nodes,edges:get().edges});
-      const applyResults=JSON.stringify(original)===JSON.stringify(draft);
-      if(!applyResults)set({runError:'This run uses an earlier graph. Open its history entry to view the results.'});
+      const applyResults=executionGraphKey(original)===executionGraphKey(draft);
+      let failure: string | undefined = detail.error || detail.executions?.find((e:{status:string;error?:string})=>e.status==='failed')?.error;
+      if(!applyResults)set({runNotice:'This run uses different node settings or connections. Open its history entry to view the results.'});
+      else if(detail.executions?.length) {
+        // Restore already recorded results before replay, including legacy runs without events.
+        const executions=new Map<string,{status:string;error?:string;outputData?:{output?:unknown}}>(detail.executions.map((e:{nodeId:string})=>[e.nodeId,e]));
+        set({nodes:get().nodes.map(n=>{
+          const exec=executions.get(n.id);if(!exec)return n;
+          const state=exec.status==='completed'?'success':['failed','blocked','cancelled'].includes(exec.status)?'error':exec.status==='running'?'running':'pending';
+          return {...n,data:{...n.data,executionState:state,error:exec.error||undefined,output:exec.outputData?.output}};
+        })});
+      }
       await observeRun(runId,event=>{
         if(!current()||event.data.runId!==runId)return;
         const data=event.data;
         if(event.event==='node_start'&&applyResults)get().setNodeExecutionState(String(data.nodeId),'running');
-        else if(event.event==='node_done'&&applyResults)get().setNodeExecutionState(String(data.nodeId),data.status==='error'?'error':'success',typeof data.error==='string'?data.error:undefined,data.output);
+        else if(event.event==='node_done') {
+          if(data.status==='error'&&typeof data.error==='string')failure ||= data.error;
+          if(applyResults)get().setNodeExecutionState(String(data.nodeId),data.status==='error'?'error':'success',typeof data.error==='string'?data.error:undefined,data.output);
+        }
         else if(event.event==='complete') {
           const failed=data.status!=='completed';
-          set({lastRunCompletedAt:Date.now(),runError:failed?String(data.error||`Run ${data.status}`):null,nodes:get().nodes.map(n=>['running','pending'].includes(String(n.data.executionState))?{...n,data:{...n.data,executionState:failed?'error':'idle',error:failed?'Run ended before this node completed':undefined}}:n)});
+          set({lastRunCompletedAt:Date.now(),runError:failed?String(data.error||failure||`Run ${data.status}`):null,...(applyResults?{nodes:get().nodes.map(n=>['running','pending'].includes(String(n.data.executionState))?{...n,data:{...n.data,executionState:failed?'error':'idle',error:failed?'Run ended before this node completed':undefined}}:n)}:{})});
         }
       },controller.signal);
     }catch(error){if(current())set({runError:errorMessage(error,'Progress connection failed')});}
@@ -142,7 +155,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
     const nodeIds=scope==='single'&&nodeId?[nodeId]:scope==='selected'?s.selectedNodes:s.nodes.map(n=>n.id);
     if(!nodeIds.length){set({runError:'Add or select nodes before running'});return;}
     const planned=executionScope(snapshot as Parameters<typeof executionScope>[0],nodeIds);
-    set({isRunning:true,runError:null,nodes:s.nodes.map(n=>planned.has(n.id)?{...n,data:{...n.data,executionState:'pending',error:undefined,output:undefined}}:n)});
+    set({isRunning:true,runError:null,runNotice:null,nodes:s.nodes.map(n=>planned.has(n.id)?{...n,data:{...n.data,executionState:'pending',error:undefined,output:undefined}}:n)});
     const workflowId=s.workflowId,token=++submission;
     try{
       const response=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...snapshot,workflowId,scope,nodeIds,idempotencyKey:uuidv4()})});

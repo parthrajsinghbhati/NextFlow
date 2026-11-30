@@ -49,6 +49,18 @@ test('serializable admission transactions retry conflicting concurrent requests'
   assert.equal(admitted.filter(Boolean).length,1);assert.equal(await prisma.workflow.count({where:{userId:user.id}}),1);
  }finally{await prisma.workflow.deleteMany({where:{userId:user.id}});await prisma.user.delete({where:{id:user.id}});await prisma.$disconnect();}
 });
+test('a node failure preserves successful upstream results and records its real error on the run',async()=>{
+ const user=await prisma.user.create({data:{clerkId:`test-${crypto.randomUUID()}`}});
+ try{
+  const workflow=await prisma.workflow.create({data:{userId:user.id,name:'Failure reporting'}});
+  const job=await prisma.workflowRun.create({data:{workflowId:workflow.id,snapshotNodes:[{id:'text',type:'text',position:{x:0,y:0},data:{text:'hello'}},{id:'llm',type:'llm',position:{x:400,y:0},data:{}}],snapshotEdges:[{id:'edge',source:'text',target:'llm',sourceHandle:'output',targetHandle:'system_prompt'}],nodeIds:['text','llm']}});
+  const claim=await claimRun(job.id);assert.equal(claim.id,job.id);await processRun(claim.id,claim.owner);
+  const result=await prisma.workflowRun.findUniqueOrThrow({where:{id:job.id},include:{executions:true,events:{orderBy:{id:'asc'}}}});
+  assert.equal(result.status,'failed');assert.match(result.error,/Connect a message/);
+  assert.equal(result.executions.find(e=>e.nodeId==='text').status,'completed');assert.equal(result.executions.find(e=>e.nodeId==='text').outputData.output,'hello');
+  assert.equal(result.events.at(-1).payload.error,result.error);
+ }finally{await prisma.workflow.deleteMany({where:{userId:user.id}});await prisma.user.delete({where:{id:user.id}});await prisma.$disconnect();}
+});
 
 test('asset references fence collection and deleted accounts cannot be provisioned again',async()=>{
  const {lockActiveUser,eraseAccount}=require('../../lib/accounts.ts');
