@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {observeRun,submitRun,cancelRunRequest}=require('../lib/runClient.ts');
+const {observeRun,submitRun}=require('../lib/runClient.ts');
 test('short progress requests resume from persisted cursor and suppress duplicate events',async()=>{
  let calls=0;const events=[];
  const fetcher=async url=>{calls++;assert.match(url,/poll=1/);if(calls===1)return Response.json({events:[{id:12,event:'node_start',data:{nodeId:'a'}}],more:true});assert.match(url,/after=12$/);return Response.json({events:[{id:12,event:'node_start',data:{nodeId:'a'}},{id:13,event:'complete',data:{status:'completed'}}]});};
@@ -32,10 +32,4 @@ test('submission errors surface directly and never create an automatic second ru
  let posts=0;
  await assert.rejects(()=>submitRun({workflowId:'workflow',idempotencyKey:'key'},async()=>{posts++;return Response.json({error:'Workflow limit reached'},{status:429});}),/Workflow limit reached/);
  assert.equal(posts,1);
-});
-
-test('cancellation waits for admission without resubmitting or running a provider',async()=>{
- let calls=0;
- await cancelRunRequest('known-id',async(url,init)=>{assert.equal(url,'/api/runs/known-id');assert.equal(init.method,'PATCH');calls++;return new Response(null,{status:calls===1?404:204});});
- assert.equal(calls,2);
 });

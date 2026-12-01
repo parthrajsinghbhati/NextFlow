@@ -23,8 +23,8 @@ const wait=(ms:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>{
 });
 /** An accepted row can be observed before a hosting proxy releases the POST response. */
 export async function submitRun(input:{workflowId:string;idempotencyKey:string}&Record<string,unknown>,fetcher:typeof fetch=fetch) {
-  const probe=new AbortController(),requestController=new AbortController();
-  const submitted=fetcher('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal:requestController.signal})
+  const probe=new AbortController();
+  const submitted=fetcher('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})
     .then(async response=>{if(!response.ok)throw new Error(await responseError(response));return (await response.json()).runId as string;});
   const discovered=(async()=>{
     // Prefer the normal response when it arrives promptly. Never retry the POST.
@@ -44,18 +44,7 @@ export async function submitRun(input:{workflowId:string;idempotencyKey:string}&
     throw new Error('Run submission is taking longer than expected. Reload to check its status before retrying.');
   })();
   try{return await Promise.race([submitted,discovered]);}
-  finally{probe.abort();requestController.abort();}
-}
-
-/** A cancel click may arrive before the run's admission transaction commits. */
-export async function cancelRunRequest(runId:string,fetcher:typeof fetch=fetch) {
-  const signal=AbortSignal.timeout(30_000);
-  for(let attempt=0;;attempt++) {
-    const response=await fetcher(`/api/runs/${runId}`,{method:'PATCH',signal});
-    if(response.ok)return;
-    if(response.status!==404||attempt>=20)throw new Error(await responseError(response));
-    await response.body?.cancel();await wait(500,signal);
-  }
+  finally{probe.abort();}
 }
 
 /** Read persisted progress in short requests so hosting proxies cannot buffer live updates. */
