@@ -3,17 +3,23 @@ import { MAX_IMAGE_BYTES, readBounded } from '../media';
 
 /** Uses the Workers Free allowance. There is deliberately no paid-provider fallback. */
 export async function generateImage(prompt: string, width: number, height: number, signal: AbortSignal, fetcher: typeof fetch = fetch) {
-  const account=process.env.CLOUDFLARE_ACCOUNT_ID,key=process.env.CLOUDFLARE_API_TOKEN;
+  const account=process.env.CLOUDFLARE_ACCOUNT_ID?.trim(),key=process.env.CLOUDFLARE_API_TOKEN?.trim();
   if(!account||!/^[a-f0-9]{32}$/i.test(account)||!key)throw new Error('Free image generation is not configured. Set up Cloudflare Workers AI on its Free plan, or choose a text model.');
+  if(!/^[\x21-\x7e]+$/.test(key))throw new Error('Cloudflare API token contains invalid characters. Copy only the token value into Vercel, then redeploy.');
   if(!prompt.trim()||prompt.length>2048)throw new Error('Image prompts must contain 1–2,048 characters. Shorten the connected text.');
   if(![width,height].every(value=>Number.isInteger(value)&&value>=256&&value<=1024))throw new Error('Image output dimensions must be between 256 and 1024 pixels.');
   const url=new URL(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/black-forest-labs/flux-1-schnell`);
   let response:Response;
   try {
     response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({prompt,steps:4,seed:randomInt(0,2147483647)}),redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(60_000)])});
-  } catch {
+  } catch (error) {
     signal.throwIfAborted();
-    throw new Error('The free image service could not finish the request. Try again later.');
+    // Never expose upstream error messages: they can contain credentials or request details.
+    const cause=error instanceof Error?error.cause:undefined;
+    const code=cause&&typeof cause==='object'&&'code' in cause?String(cause.code):'';
+    if(error instanceof Error&&error.name==='TimeoutError')throw new Error('Free image generation timed out. Try again later.');
+    const diagnostic=['ENOTFOUND','EAI_AGAIN','ECONNREFUSED','ECONNRESET','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','ERR_INVALID_CHAR','ERR_INVALID_ARG','ERR_INVALID_ARG_TYPE','ERR_INVALID_ARG_VALUE'].includes(code)?` (${code})`:'';
+    throw new Error(`The app could not connect to Cloudflare image generation${diagnostic}. Check the deployment configuration and try again.`);
   }
   if(!response.ok) {
     await response.body?.cancel();

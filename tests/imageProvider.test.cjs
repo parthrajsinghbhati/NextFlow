@@ -35,3 +35,19 @@ test('malformed or unsuccessful JSON never becomes an image result',async()=>{
 test('oversized image prompts fail before consuming free allowance',async()=>{
  await withKey('test-only',()=>assert.rejects(()=>generateImage('x'.repeat(2049),512,512,signal(),async()=>{throw Error('must not request');}),/2,048/));
 });
+
+test('copied credentials tolerate surrounding whitespace but reject embedded control characters',async()=>{
+ await withKey('  test-only\n',()=>generateImage('test',512,512,signal(),async(url,init)=>{
+  assert.equal(init.headers.Authorization,'Bearer test-only');return Response.json({success:true,result:{image:'aGVsbG8='}});
+ }));
+ await withKey('test\nonly',()=>assert.rejects(()=>generateImage('test',512,512,signal(),async()=>{throw Error('must not request');}),/invalid characters/));
+});
+test('transport failures expose only allowlisted codes, never upstream secrets',async()=>{
+ await withKey('test-only',async()=>{
+  for(const code of ['ENOTFOUND','SECRET_TOKEN']) {
+   await assert.rejects(()=>generateImage('test',512,512,signal(),async()=>{throw new Error('private credential',{cause:{code}});}),error=>{
+    assert.match(error.message,/could not connect to Cloudflare/);assert.equal(error.message.includes('private credential'),false);assert.equal(error.message.includes('SECRET_TOKEN'),false);assert.equal(error.message.includes('ENOTFOUND'),code==='ENOTFOUND');return true;
+   });
+  }
+ });
+});
