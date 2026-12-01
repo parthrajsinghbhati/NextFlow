@@ -84,3 +84,21 @@ test('reconnecting to a terminal legacy run restores outputs even without node e
  try{await store.getState().resumeRun('legacy');assert.equal(store.getState().nodes[0].data.output,'draft');assert.equal(store.getState().nodes[0].data.executionState,'success');}
  finally{global.fetch=originalFetch;}
 });
+
+test('cancelling during submission is sent as soon as the run ID arrives',async()=>{
+ const originalFetch=global.fetch,workflowId=store.getState().workflowId;let resolveSubmission;const calls=[];
+ global.fetch=async(url,init={})=>{
+  calls.push([url,init.method]);
+  if(url==='/api/run')return new Promise(resolve=>{resolveSubmission=resolve;});
+  if(init.method==='PATCH')return new Response(null,{status:204});
+  if(url.includes('/events?'))return Response.json({events:[{event:'complete',data:{runId:'queued',status:'cancelled'}}]});
+  return Response.json({workflowId,snapshotNodes:[node('same','draft')],snapshotEdges:[],executions:[]});
+ };
+ try{
+  const task=store.getState().runWorkflow('full');await store.getState().cancelRun();
+  assert.equal(store.getState().runNotice,'Cancelling run…');
+  resolveSubmission(Response.json({runId:'queued'},{status:202}));await task;
+  assert.ok(calls.some(([url,method])=>url==='/api/runs/queued'&&method==='PATCH'));
+  assert.equal(store.getState().isRunning,false);assert.equal(store.getState().runNotice,'Run cancelled.');assert.equal(store.getState().runError,null);
+ }finally{global.fetch=originalFetch;}
+});
