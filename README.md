@@ -138,4 +138,4 @@ GitHub Actions provisions PostgreSQL, runs migrations and the integration suite,
 
 ## Architecture and operations
 
-See [architecture diagrams and design boundaries](docs/architecture.md) and [remaining operational work](docs/operations.md). Redis is not required: PostgreSQL stores jobs and limits atomically. Add a broker or cache when measurements justify it, while retaining PostgreSQL as the authoritative record.
+See the [system architecture, UML class, crow’s-foot ER, and workflow save diagrams](docs/architecture.md). Operational details are in the [deployment and operations guide](docs/operations.md). Redis is not required: PostgreSQL stores jobs and limits atomically. Add a broker or cache when measurements justify it, while retaining PostgreSQL as the authoritative record.
