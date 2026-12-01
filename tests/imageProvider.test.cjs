@@ -8,7 +8,7 @@ test('image generation fails clearly before contacting a provider when a secret 
 test('image generation uses the maintained endpoint with a header secret and bounded response',async()=>{
  await withKey('sk_test-only',async()=>{
   const output=await generateImage('a blue circle',512,768,signal(),async(url,init)=>{
-   assert.equal(url.origin,'https://api.cloudflare.com');assert.equal(url.pathname,'/client/v4/accounts/'+ 'a'.repeat(32)+'/ai/run/@cf/black-forest-labs/flux-1-schnell');assert.equal(url.search,'');assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.equal(body.prompt,'a blue circle');assert.equal(body.steps,4);assert.equal('width' in body,false);
+   assert.equal(url.origin,'https://api.cloudflare.com');assert.equal(url.pathname,'/client/v4/accounts/'+ 'a'.repeat(32)+'/ai/run/@cf/black-forest-labs/flux-1-schnell');assert.equal(url.search,'');assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.equal(body.prompt,'a blue circle');assert.equal(body.steps,4);assert.equal('width' in body,false);assert.equal('seed' in body,false);
    assert.equal(init.headers.Authorization,'Bearer sk_test-only');assert.equal(init.redirect,'error');return Response.json({success:true,result:{image:Buffer.from('image-bytes').toString('base64')}});
   });assert.equal(output.toString(),'image-bytes');
  });

@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto';
 import { MAX_IMAGE_BYTES, readBounded } from '../media';
 
 /** Uses the Workers Free allowance. There is deliberately no paid-provider fallback. */
@@ -11,7 +10,7 @@ export async function generateImage(prompt: string, width: number, height: numbe
   const url=new URL(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/black-forest-labs/flux-1-schnell`);
   let response:Response;
   try {
-    response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({prompt,steps:4,seed:randomInt(0,2147483647)}),redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(60_000)])});
+    response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({prompt,steps:4}),redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(60_000)])});
   } catch (error) {
     signal.throwIfAborted();
     // Never expose upstream error messages: they can contain credentials or request details.
