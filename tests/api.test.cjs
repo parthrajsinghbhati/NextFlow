@@ -37,7 +37,7 @@ test('a completed idempotent request never schedules provider execution again',a
 });
 test('a new run is dispatched only after its snapshot transaction commits',async()=>{
  let committed=false,scheduled=false;
- const db={workflow:{findFirst:async()=>({id:'owned',userId:'u'})},workflowRun:{findUnique:async()=>null,count:async()=>0,create:async()=>({id:'new',status:'pending'})}};
+ const db={workflow:{findFirst:async()=>({id:'owned',userId:'u'})},workflowRun:{findUnique:async()=>null,count:async()=>0,create:async query=>{assert.equal(query.data.id,query.data.idempotencyKey);return {id:'new',status:'pending'};}}};
  const serializable=async fn=>{const result=await fn(db);committed=true;return result;};
  const route=loadRoute('app/api/run/route.ts',{prisma:db,serializable,scheduleRun:id=>{assert.equal(id,'new');assert.ok(committed);scheduled=true;}});
  assert.equal((await route.POST(request(body()))).status,202);assert.ok(scheduled);

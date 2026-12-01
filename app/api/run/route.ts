@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       if(active>=2) throw new HttpError(429,'At most two workflows may be queued or running');
       const count = await tx.workflowRun.count({where:{workflowId:workflow.id}});
       if(count>=500) throw new HttpError(429,'Workflow run history limit reached. Delete old runs before starting another.');
-      const created=await tx.workflowRun.create({data:{workflowId:workflow.id,idempotencyKey:body.idempotencyKey,status:'pending',scope:body.scope,nodeIds:body.scope==='full'?body.nodes.map(n=>n.id):body.nodeIds,snapshotNodes:body.nodes as Prisma.InputJsonValue,snapshotEdges:body.edges as Prisma.InputJsonValue}});
+      const created=await tx.workflowRun.create({data:{id:body.idempotencyKey,workflowId:workflow.id,idempotencyKey:body.idempotencyKey,status:'pending',scope:body.scope,nodeIds:body.scope==='full'?body.nodes.map(n=>n.id):body.nodeIds,snapshotNodes:body.nodes as Prisma.InputJsonValue,snapshotEdges:body.edges as Prisma.InputJsonValue}});
       await syncAssetReferences(tx,workflow.userId,body,{runId:created.id});
       return created;
     });

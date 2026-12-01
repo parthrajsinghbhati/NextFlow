@@ -2,7 +2,7 @@ import {create} from 'zustand';
 import {applyNodeChanges,applyEdgeChanges,addEdge as rfAddEdge,type Edge} from '@xyflow/react';
 import {v4 as uuidv4} from 'uuid';
 import {graphSchema,nodeTypes,executionGraphKey} from '../lib/workflow/graph';
-import {observeRun,responseError} from '../lib/runClient';
+import {observeRun,responseError,submitRun} from '../lib/runClient';
 import {executionScope} from '../lib/workflow/engine';
 import {errorMessage} from '../lib/errors';
 import type {AppNode,Snapshot,WorkflowState} from './types';
@@ -162,9 +162,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
     set({isRunning:true,runError:null,runNotice:null,nodes:s.nodes.map(n=>planned.has(n.id)?{...n,data:{...n.data,executionState:'pending',error:undefined,output:undefined}}:n)});
     const workflowId=s.workflowId,token=++submission;queuedCancellation=null;
     try{
-      const response=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...snapshot,workflowId,scope,nodeIds,idempotencyKey:uuidv4()})});
-      if(!response.ok)throw new Error(await responseError(response));
-      const {runId}=await response.json();
+      const runId=await submitRun({...snapshot,workflowId,scope,nodeIds,idempotencyKey:uuidv4()});
       if(get().workflowId!==workflowId||submission!==token)return;
       if(queuedCancellation===token){set({activeRunId:runId});await get().cancelRun();}
       if(get().workflowId!==workflowId||submission!==token)return;
