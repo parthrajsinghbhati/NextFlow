@@ -34,7 +34,7 @@ export function WorkflowHeader({
 }: WorkflowHeaderProps) {
 
   const handleSaveAndRun = async () => {
-    if (await handleSave()) await handleRun();
+    if (!dirty || await handleSave()) await handleRun();
   };
 
   return (

@@ -13,10 +13,20 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}) {
     const {id}=await params;
     let after=Number(new URL(req.url).searchParams.get('after') || req.headers.get('last-event-id') || 0);
     if(!Number.isSafeInteger(after)||after<0||after>2147483647) throw new HttpError(400,'Invalid event cursor');
-    const run=await prisma.workflowRun.findFirst({where:{id,workflow:{user:{clerkId:userId,deletedAt:null}}},select:{id:true,status:true}});
+    const run=await prisma.workflowRun.findFirst({where:{id,workflow:{user:{clerkId:userId,deletedAt:null}}},select:{id:true,status:true,leaseExpiresAt:true}});
     if(!run) throw new HttpError(404,'Run not found');
     // A reconnect can pick up a pending dispatch, but never replays a running provider call.
-    if(['pending','running'].includes(run.status)) scheduleRun(id);
+    if(run.status==='pending'||(run.status==='running'&&(!run.leaseExpiresAt||run.leaseExpiresAt<=new Date()))) scheduleRun(id);
+    if(new URL(req.url).searchParams.get('poll')==='1') {
+      const rows=await prisma.runEvent.findMany({where:{runId:id,id:{gt:after}},orderBy:{id:'asc'},take:100});
+      const events: {id?:number;event:string;data:unknown}[]=await privateMediaResponse(rows.map(row=>({id:row.id,event:row.event,data:row.payload})),userId);
+      // Legacy terminal runs have no completion event. Never infer completion from an empty batch.
+      if(!rows.length) {
+        const current=await prisma.workflowRun.findUnique({where:{id},select:{status:true,error:true}});
+        if(current&&!['pending','running'].includes(current.status))events.push({event:'complete',data:{runId:id,status:current.status,error:current.error}});
+      }
+      return Response.json({events,more:rows.length===100},{headers:{'Cache-Control':'private, no-store'}});
+    }
     const encoder=new TextEncoder(); const abort=new AbortController();
     const signal=AbortSignal.any([req.signal,abort.signal]);
     const stream=new ReadableStream({

@@ -15,7 +15,7 @@ test('image generation uses the maintained endpoint with a header secret and bou
 });
 test('free service permission, quota, rate and outage errors stay distinct and are never retried automatically',async()=>{
  await withKey('sk_test-only',async()=>{
-  for(const [status,message]of [[401,/token/],[403,/permission/],[402,/Free allowance/],[429,/quota or rate limit/],[503,/temporarily unavailable/]]){
+  for(const [status,message]of [[401,/token/],[403,/permission/],[402,/generation allowance/],[429,/quota or rate limit/],[503,/temporarily unavailable/]]){
    let requests=0;
    await assert.rejects(()=>generateImage('test',512,512,signal(),async()=>{requests++;return new Response('private upstream diagnostics',{status});}),message);
    assert.equal(requests,1);

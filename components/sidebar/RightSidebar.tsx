@@ -51,7 +51,7 @@ export function RightSidebar() {
     }
   },[workflowId]);
   const fetchHistory = useCallback(async () => {
-    if (!workflowId || document.hidden) return;
+    if (!workflowId) return;
     try {
       const res = await fetch(`/api/history?workflowId=${workflowId}`, { cache: 'no-store' });
       if (!res.ok) throw new Error('Could not load history');
@@ -96,11 +96,12 @@ export function RightSidebar() {
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
   }, [fetchHistory]);
+  useEffect(() => { if (isExecuting) void fetchHistory(); }, [isExecuting, fetchHistory]);
   useEffect(() => { if (lastRunCompletedAt) void fetchHistory(); }, [lastRunCompletedAt, fetchHistory]);
   const hasActiveRuns = isExecuting || runs.some(r => ['pending','running'].includes(r.status));
   useEffect(() => {
     if (!hasActiveRuns || isCollapsed) return;
-    const interval = setInterval(() => { void fetchHistory(); }, 3000);
+    const interval = setInterval(() => { if (!document.hidden) void fetchHistory(); }, 5000);
     return () => clearInterval(interval);
   }, [hasActiveRuns, isCollapsed, fetchHistory]);
 

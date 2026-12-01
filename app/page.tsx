@@ -90,6 +90,8 @@ export default function Dashboard() {
   const [sort, setSort]           = useState<SortKey>("updated_desc");
   const [showSort, setShowSort]   = useState(false);
 
+  useEffect(() => { if (isSignedIn) router.prefetch('/workflow/new'); }, [isSignedIn, router]);
+
   useEffect(() => { if (isLoaded && !isSignedIn) router.push("/sign-in"); }, [isLoaded, isSignedIn, router]);
 
   useEffect(() => {

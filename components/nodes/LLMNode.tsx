@@ -145,7 +145,6 @@ export function LLMNode({ id, data }: NodeProps) {
         </div>
       )}
 
-      {isImageGen && <p className="mb-2 text-[10px] text-amber-200/70">Workers Free account required · daily quota applies</p>}
       {/* Handles + Labels */}
       <div style={{ position: 'relative', height: isImageGen ? '48px' : '88px', marginBottom: '4px' }}>
         {!isImageGen && (

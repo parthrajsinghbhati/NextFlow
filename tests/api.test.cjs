@@ -7,10 +7,10 @@ function loadRoute(file,{userId='clerk',prisma={},rateLimit=async()=>{},media={}
   '@/lib/prisma':{prisma},'@/lib/http':http,'@/lib/workflow/graph':graph,
   '@/lib/accounts':{lockActiveUser:async()=>{},eraseAccount},'@/lib/assetReferences':{privateMediaResponse:async value=>value,syncAssetReferences:async()=>{},retainRemovedReferences:async()=>{}},
   '@clerk/nextjs/webhooks':{verifyWebhook},
-  '@/lib/workflow/dispatch':{scheduleRun},'@/lib/maintenance':{maintainAssets},'node:crypto':require('node:crypto'),
+  '@/lib/workflow/dispatch':{scheduleRun},'@/lib/maintenance':{maintainAssets},'node:crypto':require('node:crypto'),'node:timers/promises':require('node:timers/promises'),
   '@/lib/db':{rateLimit,serializable},'@/lib/media':{assertOwnedMedia:async()=>{},...media},zod:require('zod'),
  };
- vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>{if(!(name in dependencies))throw Error(name);return dependencies[name];},Response,Request,Headers,TransformStream,Buffer,process:{env},console});
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>{if(!(name in dependencies))throw Error(name);return dependencies[name];},Response,Request,Headers,URL,TransformStream,Buffer,process:{env},console});
  return exports;
 }
 const body=()=>({workflowId:crypto.randomUUID(),scope:'full',nodeIds:['a'],idempotencyKey:crypto.randomUUID(),nodes:[{id:'a',type:'text',position:{x:0,y:0},data:{text:'x'}}],edges:[]});
@@ -97,4 +97,21 @@ test('private media scopes lookup to an active owner and never redirects to clou
 test('private media returns 404 for another owners asset',async()=>{
  const route=loadRoute('app/api/assets/[id]/route.ts',{prisma:{asset:{findFirst:async()=>null}}});
  assert.equal((await route.GET(new Request('http://local/api/assets/a'),{params:Promise.resolve({id:'a'})})).status,404);
+});
+
+test('progress polling enforces ownership before reading events or dispatching work',async()=>{
+ const route=loadRoute('app/api/runs/[id]/events/route.ts',{prisma:{workflowRun:{findFirst:async query=>{assert.equal(query.where.workflow.user.clerkId,'clerk');return null;}}},scheduleRun:()=>{throw Error('must not dispatch');}});
+ assert.equal((await route.GET(new Request('http://local/events?poll=1'),{params:Promise.resolve({id:'other'})})).status,404);
+});
+test('progress polling returns persisted events after the cursor without redispatching a healthy run',async()=>{
+ const route=loadRoute('app/api/runs/[id]/events/route.ts',{prisma:{workflowRun:{findFirst:async()=>({status:'running',leaseExpiresAt:new Date(Date.now()+60000)})},runEvent:{findMany:async query=>{assert.equal(query.where.id.gt,42);assert.equal(query.take,100);return [{id:43,event:'node_done',payload:{runId:'owned',output:'result'}}];}}},scheduleRun:()=>{throw Error('healthy run must not redispatch');}});
+ const res=await route.GET(new Request('http://local/events?poll=1&after=42'),{params:Promise.resolve({id:'owned'})});
+ assert.equal(res.status,200);assert.match(res.headers.get('cache-control'),/no-store/);assert.deepEqual(await res.json(),{events:[{id:43,event:'node_done',data:{runId:'owned',output:'result'}}],more:false});
+});
+test('legacy terminal progress is explicit and empty active progress stays active',async()=>{
+ for(const status of ['completed','running']){
+ const route=loadRoute('app/api/runs/[id]/events/route.ts',{prisma:{workflowRun:{findFirst:async()=>({status,leaseExpiresAt:new Date(Date.now()+60000)}),findUnique:async()=>({status,error:null})},runEvent:{findMany:async()=>[]}}});
+ const res=await route.GET(new Request('http://local/events?poll=1'),{params:Promise.resolve({id:'owned'})});const data=await res.json();
+ assert.equal(data.events.length,status==='completed'?1:0);if(status==='completed')assert.equal(data.events[0].event,'complete');
+ }
 });

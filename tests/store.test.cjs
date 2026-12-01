@@ -60,7 +60,7 @@ test('late submission responses cannot mutate a newly opened workflow',async()=>
 });
 test('observing an older graph does not apply its outputs to the current draft',async()=>{
  const originalFetch=global.fetch,workflowId=store.getState().workflowId;
- global.fetch=async url=>url.endsWith('/events?after=0')?new Response('event: node_done\ndata: '+JSON.stringify({runId:'old',nodeId:'same',status:'success',output:'stale result'})+'\n\nevent: complete\ndata: '+JSON.stringify({runId:'old',status:'completed'})+'\n\n'):Response.json({workflowId,snapshotNodes:[node('same','old configuration')],snapshotEdges:[]});
+ global.fetch=async url=>url.endsWith('/events?poll=1&after=0')?Response.json({events:[{event:'node_done',data:{runId:'old',nodeId:'same',status:'success',output:'stale result'}},{event:'complete',data:{runId:'old',status:'completed'}}]}):Response.json({workflowId,snapshotNodes:[node('same','old configuration')],snapshotEdges:[]});
  try{await store.getState().resumeRun('old');assert.equal(store.getState().nodes[0].data.output,undefined);assert.equal(store.getState().nodes[0].data.text,'draft');}
  finally{global.fetch=originalFetch;}
 });
@@ -70,8 +70,8 @@ test('a failed image node leaves the completed text node green and reports the a
  const edges=[{id:'edge',source:'text',target:'image',sourceHandle:'output',targetHandle:'user_message'}];
  store.getState().setNodesAndEdges([text,image],edges);
  const error='Image provider balance is exhausted';
- const stream=[['node_done',{nodeId:'text',status:'success',output:'what is llm'}],['node_done',{nodeId:'image',status:'error',error}],['complete',{status:'failed',error:null}]].map(([event,data])=>`event: ${event}\ndata: ${JSON.stringify({runId:'run',...data})}\n\n`).join('');
- global.fetch=async url=>url.endsWith('/events?after=0')?new Response(stream):Response.json({workflowId,snapshotNodes:[{...text,position:{x:100.1234567890123,y:0}},image],snapshotEdges:edges,executions:[]});
+ const stream=[['node_done',{nodeId:'text',status:'success',output:'what is llm'}],['node_done',{nodeId:'image',status:'error',error}],['complete',{status:'failed',error:null}]].map(([event,data])=>({event,data:{runId:'run',...data}}));
+ global.fetch=async url=>url.endsWith('/events?poll=1&after=0')?Response.json({events:stream}):Response.json({workflowId,snapshotNodes:[{...text,position:{x:100.1234567890123,y:0}},image],snapshotEdges:edges,executions:[]});
  try{
   await store.getState().resumeRun('run');
   const state=store.getState();assert.equal(state.nodes[0].data.executionState,'success');assert.equal(state.nodes[0].data.output,'what is llm');assert.equal(state.nodes[1].data.error,error);
@@ -80,7 +80,7 @@ test('a failed image node leaves the completed text node green and reports the a
 });
 test('reconnecting to a terminal legacy run restores outputs even without node events',async()=>{
  const originalFetch=global.fetch,workflowId=store.getState().workflowId;
- global.fetch=async url=>url.endsWith('/events?after=0')?new Response('event: complete\ndata: '+JSON.stringify({runId:'legacy',status:'completed'})+'\n\n'):Response.json({workflowId,snapshotNodes:[node('same','draft')],snapshotEdges:[],executions:[{nodeId:'same',status:'completed',outputData:{output:'draft'}}]});
+ global.fetch=async url=>url.endsWith('/events?poll=1&after=0')?Response.json({events:[{event:'complete',data:{runId:'legacy',status:'completed'}}]}):Response.json({workflowId,snapshotNodes:[node('same','draft')],snapshotEdges:[],executions:[{nodeId:'same',status:'completed',outputData:{output:'draft'}}]});
  try{await store.getState().resumeRun('legacy');assert.equal(store.getState().nodes[0].data.output,'draft');assert.equal(store.getState().nodes[0].data.executionState,'success');}
  finally{global.fetch=originalFetch;}
 });
