@@ -51,3 +51,9 @@ test('transport failures expose only allowlisted codes, never upstream secrets',
   }
  });
 });
+
+test('provider rejection preserves numeric diagnostic codes without leaking upstream text',async()=>{
+ await withKey('test-only',()=>assert.rejects(()=>generateImage('test',512,512,signal(),async()=>Response.json({errors:[{code:6003,message:'private token'},{code:'private token'}]},{status:400})),error=>{
+  assert.match(error.message,/400/);assert.match(error.message,/6003/);assert.equal(error.message.includes('private token'),false);return true;
+ }));
+});

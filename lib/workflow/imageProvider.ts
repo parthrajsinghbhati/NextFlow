@@ -22,12 +22,19 @@ export async function generateImage(prompt: string, width: number, height: numbe
     throw new Error(`The app could not connect to Cloudflare image generation${diagnostic}. Check the deployment configuration and try again.`);
   }
   if(!response.ok) {
-    await response.body?.cancel();
+    let codes:number[]=[];
+    try {
+      const details=JSON.parse((await readBounded(new Response(response.body,{headers:response.headers}),16_384)).toString('utf8'));
+      if(Array.isArray(details.errors))codes=details.errors.flatMap((entry:unknown)=>{
+        if(!entry||typeof entry!=='object'||!('code' in entry))return [];
+        return typeof entry.code==='number'&&Number.isSafeInteger(entry.code)&&entry.code>0?[entry.code]:[];
+      }).slice(0,3);
+    } catch { /* Error bodies are optional; never display upstream text or credentials. */ }
     const message=response.status===401||response.status===403?'Cloudflare rejected the API token or Workers AI permission. Check the app configuration.':
       response.status===402?'Free image generation is unavailable for this account. Check the Workers Free allowance.':
       response.status===429?'Free image service quota or rate limit reached. Try again later.':
       response.status>=500?'Free image service is temporarily unavailable. Try again later.':`Free image service rejected the request (${response.status}).`;
-    throw new Error(message);
+    throw new Error(`${message}${codes.length?` Cloudflare code: ${codes.join(', ')}.`:''}`);
   }
   if(!response.headers.get('content-type')?.includes('application/json')) {
     await response.body?.cancel();throw new Error('Image provider returned an invalid image response.');
