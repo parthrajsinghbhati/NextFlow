@@ -2,7 +2,7 @@ import {create} from 'zustand';
 import {applyNodeChanges,applyEdgeChanges,addEdge as rfAddEdge,type Edge} from '@xyflow/react';
 import {v4 as uuidv4} from 'uuid';
 import {graphSchema,nodeTypes,executionGraphKey} from '../lib/workflow/graph';
-import {observeRun,responseError,submitRun} from '../lib/runClient';
+import {observeRun,responseError,submitRun,cancelRunRequest} from '../lib/runClient';
 import {executionScope} from '../lib/workflow/engine';
 import {errorMessage} from '../lib/errors';
 import type {AppNode,Snapshot,WorkflowState} from './types';
@@ -10,6 +10,7 @@ import type {AppNode,Snapshot,WorkflowState} from './types';
 let observation:AbortController|null=null;
 let submission=0;
 let queuedCancellation:number|null=null;
+let cancellation:{id:string;task:Promise<void>}|null=null;
 let lastEdit: {id:string;at:number}|null=null;
 const checkpoint=(state:WorkflowState)=>({undoStack:[...state.undoStack,{nodes:state.nodes,edges:state.edges}].slice(-50),redoStack:[]});
 function findFreePosition(position:{x:number;y:number},nodes:AppNode[]) {
@@ -84,7 +85,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   },
   setWorkflowId:(workflowId)=>{
     if(get().workflowId===workflowId)return;
-    submission++;queuedCancellation=null;observation?.abort();observation=null;lastEdit=null;
+    submission++;queuedCancellation=null;cancellation=null;observation?.abort();observation=null;lastEdit=null;
     set({workflowId,nodes:[],edges:[],workflowHistory:[],selectedNodes:[],undoStack:[],redoStack:[],previewRunId:null,previewGraph:null,lastRunCompletedAt:null,isRunning:false,activeRunId:null,runError:null,runNotice:null});
   },
   setPreviewRun:run=>{
@@ -136,7 +137,7 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
         }
         else if(event.event==='complete') {
           const cancelled=data.status==='cancelled',failed=data.status!=='completed';
-          set({lastRunCompletedAt:Date.now(),...(cancelled?{runNotice:'Run cancelled.'}:{}),runError:failed&&!cancelled?String(data.error||failure||`Run ${data.status}`):null,...(applyResults?{nodes:get().nodes.map(n=>['running','pending'].includes(String(n.data.executionState))?{...n,data:{...n.data,executionState:failed?'error':'idle',error:cancelled?'Run cancelled before this node completed':failed?'Run ended before this node completed':undefined}}:n)}:{})});
+          set({lastRunCompletedAt:Date.now(),...(cancelled?{runNotice:'Run cancelled.'}:get().runNotice==='Cancelling run…'?{runNotice:data.status==='completed'?'Run completed before cancellation took effect.':null}:{}),runError:failed&&!cancelled?String(data.error||failure||`Run ${data.status}`):null,...(applyResults?{nodes:get().nodes.map(n=>['running','pending'].includes(String(n.data.executionState))?{...n,data:{...n.data,executionState:failed?'error':'idle',error:cancelled?'Run cancelled before this node completed':failed?'Run ended before this node completed':undefined}}:n)}:{})});
         }
       },controller.signal);
     }catch(error){if(current())set({runError:errorMessage(error,'Progress connection failed')});}
@@ -145,12 +146,13 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
   cancelRun:async()=>{
     const id=get().activeRunId,workflowId=get().workflowId;
     if(!get().isRunning)return;
-    set({runNotice:'Cancelling run…'});
-    if(!id){queuedCancellation=submission;return;}
-    try {
-      const response=await fetch(`/api/runs/${id}`,{method:'PATCH'});
-      if(!response.ok)throw new Error(await responseError(response));
-    }catch(error){if(get().workflowId===workflowId&&get().activeRunId===id)set({runNotice:null,runError:error instanceof Error?error.message:'Could not cancel run'});}
+    queuedCancellation=submission;set({runNotice:'Cancelling run…'});
+    if(!id)return;
+    if(cancellation?.id===id)return cancellation.task;
+    const task=cancelRunRequest(id).catch(error=>{
+      if(get().workflowId===workflowId&&get().activeRunId===id)set({runNotice:null,runError:error instanceof Error?error.message:'Could not cancel run'});
+    });
+    cancellation={id,task};await task;
   },
   runWorkflow:async(scope,nodeId)=>{
     if(get().isRunning||get().previewRunId)return;
@@ -159,14 +161,15 @@ export const useWorkflowStore=create<WorkflowState>((set,get)=>({
     const nodeIds=scope==='single'&&nodeId?[nodeId]:scope==='selected'?s.selectedNodes:s.nodes.map(n=>n.id);
     if(!nodeIds.length){set({runError:'Add or select nodes before running'});return;}
     const planned=executionScope(snapshot as Parameters<typeof executionScope>[0],nodeIds);
-    set({isRunning:true,runError:null,runNotice:null,nodes:s.nodes.map(n=>planned.has(n.id)?{...n,data:{...n.data,executionState:'pending',error:undefined,output:undefined}}:n)});
+    const clientRunId=uuidv4();cancellation=null;
+    set({isRunning:true,activeRunId:clientRunId,runError:null,runNotice:null,nodes:s.nodes.map(n=>planned.has(n.id)?{...n,data:{...n.data,executionState:'pending',error:undefined,output:undefined}}:n)});
     const workflowId=s.workflowId,token=++submission;queuedCancellation=null;
     try{
-      const runId=await submitRun({...snapshot,workflowId,scope,nodeIds,idempotencyKey:uuidv4()});
+      const runId=await submitRun({...snapshot,workflowId,scope,nodeIds,idempotencyKey:clientRunId});
       if(get().workflowId!==workflowId||submission!==token)return;
       if(queuedCancellation===token){set({activeRunId:runId});await get().cancelRun();}
       if(get().workflowId!==workflowId||submission!==token)return;
       set({isRunning:false});await get().resumeRun(runId);
-    }catch(error){if(get().workflowId===workflowId&&submission===token)set({isRunning:false,runError:error instanceof Error?error.message:'Run failed',nodes:get().nodes.map(n=>n.data.executionState==='pending'?{...n,data:{...n.data,executionState:'error',error:'Run could not be submitted'}}:n)});}
+    }catch(error){if(get().workflowId===workflowId&&submission===token)set({isRunning:false,activeRunId:null,runNotice:null,runError:error instanceof Error?error.message:'Run failed',nodes:get().nodes.map(n=>n.data.executionState==='pending'?{...n,data:{...n.data,executionState:'error',error:'Run could not be submitted'}}:n)});}
   },
 }));

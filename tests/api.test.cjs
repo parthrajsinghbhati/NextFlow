@@ -115,3 +115,10 @@ test('legacy terminal progress is explicit and empty active progress stays activ
  assert.equal(data.events.length,status==='completed'?1:0);if(status==='completed')assert.equal(data.events[0].event,'complete');
  }
 });
+
+test('expired database transactions return a retryable message without exposing SQL',async()=>{
+ const {Prisma}=require('@prisma/client');
+ const error=new Prisma.PrismaClientKnownRequestError('private SQL and credentials',{code:'P2028',clientVersion:'5.22.0'});
+ const response=http.apiError(error);assert.equal(response.status,503);assert.equal(response.headers.get('retry-after'),'3');
+ const body=await response.text();assert.match(body,/Wait a moment/);assert.equal(body.includes('private SQL'),false);
+});

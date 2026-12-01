@@ -72,7 +72,7 @@ test('asset references fence collection and deleted accounts cannot be provision
   const workflow=await prisma.workflow.create({data:{userId:user.id,name:'Asset references'}});
   const id=crypto.randomUUID(),asset=await prisma.asset.create({data:{id,userId:user.id,publicId:`nextflow/${user.id}/${id}`,url:privateAssetUrl(id),kind:'image',status:'ready',format:'jpg',uploadExpiresAt:new Date(0),retainUntil:new Date(0)}});
   const graph={nodes:[{id:'image',type:'uploadImage',position:{x:0,y:0},data:{image_url:asset.url}}],edges:[]};
-  await prisma.$transaction(async tx=>{await lockActiveUser(tx,user.id);await syncAssetReferences(tx,user.id,graph,{workflowId:workflow.id});});
+  await prisma.$transaction(async tx=>{await lockActiveUser(tx,user.id);await syncAssetReferences(tx,user.id,graph,{workflowId:workflow.id},{newParent:true});});
   await prisma.asset.update({where:{id},data:{retainUntil:new Date(0)}});
   assert.equal(await claimAssetDeletion(),null,'a referenced asset must never be collected');
   await prisma.assetReference.deleteMany({where:{assetId:id}});
@@ -109,4 +109,15 @@ test('concurrent graph saves and collection cannot leave a reference to a deleti
    await prisma.asset.delete({where:{id}});
   }
  }finally{await prisma.workflow.deleteMany({where:{userId:user.id}});await prisma.asset.deleteMany({where:{userId:user.id}});await prisma.user.delete({where:{id:user.id}});await prisma.$disconnect();}
+});
+
+test('remote transaction latency above five seconds does not expire admission prematurely',async()=>{
+ // The former Prisma default expired this transaction after five seconds.
+ try {
+  const value=await serializable(async tx=>{
+   await tx.$queryRaw`SELECT 1 AS value FROM pg_sleep(6)`;
+   const rows=await tx.$queryRaw`SELECT 1 AS value`;return rows[0].value;
+  });
+  assert.equal(value,1);
+ } finally {await prisma.$disconnect();}
 });

@@ -27,7 +27,7 @@ export async function POST(req:Request) {
       await lockActiveUser(tx,user.id);
       if(await tx.workflow.count({where:{userId:user.id}})>=1000)throw new HttpError(429,'Workflow limit reached');
       const created=await tx.workflow.create({data:{name:body.name,userId:user.id,nodes:graph.nodes,edges:graph.edges},select:{id:true,revision:true}});
-      await syncAssetReferences(tx,user.id,graph,{workflowId:created.id});
+      await syncAssetReferences(tx,user.id,graph,{workflowId:created.id},{newParent:true});
       return created;
     });
     return Response.json(workflow,{status:201});

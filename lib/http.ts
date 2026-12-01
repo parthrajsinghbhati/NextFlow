@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -22,6 +23,10 @@ export async function readJson(req: Request, maxBytes = 512 * 1024): Promise<unk
 export function apiError(error: unknown): Response {
   if (error instanceof z.ZodError) return Response.json({ error: error.issues.map(i => i.message).join('; ') }, { status: 400 });
   if (error instanceof HttpError) return Response.json({ error: error.message }, { status: error.status });
+  if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2024','P2028','P2034'].includes(error.code)) {
+    console.error('Database request could not finish',{code:error.code});
+    return Response.json({error:'The service is busy. Wait a moment and try again.'},{status:503,headers:{'Retry-After':'3'}});
+  }
   console.error(error);
   return Response.json({ error: 'Internal server error' }, { status: 500 });
 }

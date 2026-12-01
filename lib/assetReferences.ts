@@ -18,13 +18,15 @@ export async function ownedGraphAssets(userId: string, graph: Graph, db: Pick<Pr
   return assets;
 }
 /** Call after locking the user and inside the same transaction as the graph/run write. */
-export async function syncAssetReferences(tx: Prisma.TransactionClient, userId: string, graph: Graph, parent: {workflowId:string}|{runId:string}) {
+export async function syncAssetReferences(tx: Prisma.TransactionClient, userId: string, graph: Graph, parent: {workflowId:string}|{runId:string}, options: {newParent?:boolean} = {}) {
   const urls = graphMedia(graph),retainUntil = new Date(Date.now()+ASSET_RETENTION_MS);
   // Updating the asset row serializes graph admission against the collector's conditional claim.
   if(urls.length) await tx.asset.updateMany({where:{userId,status:'ready',OR:[{url:{in:urls}},{legacyUrl:{in:urls}}]},data:{retainUntil}});
   const assets = await ownedGraphAssets(userId,graph,tx);
-  await tx.asset.updateMany({where:{references:{some:parent}},data:{retainUntil}});
-  await tx.assetReference.deleteMany({where:parent});
+  if(!options.newParent) {
+    await tx.asset.updateMany({where:{references:{some:parent}},data:{retainUntil}});
+    await tx.assetReference.deleteMany({where:parent});
+  }
   if(assets.length) await tx.assetReference.createMany({data:assets.map(a=>({assetId:a.id,...parent})),skipDuplicates:true});
 }
 export async function retainRemovedReferences(tx: Prisma.TransactionClient, parent: {workflowId:string}|{runId:string}) {
