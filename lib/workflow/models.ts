@@ -10,7 +10,7 @@ export const modelCatalog = [
   { id: DEFAULT_MODEL, label: 'GPT OSS 20B — Fast', group: 'Text' },
   { id: 'openai/gpt-oss-120b', label: 'GPT OSS 120B', group: 'Text' },
   { id: VISION_MODEL, label: 'Qwen 3.8 27B — Vision (Preview)', group: 'Vision' },
-  { id: IMAGE_MODEL, label: 'Model', group: 'Image generation' },
+  { id: IMAGE_MODEL, label: 'FLUX.1 Schnell', group: 'Image generation' },
 ] as const;
 const replacements: Record<string,string> = {
   'pollinations-flux': IMAGE_MODEL,

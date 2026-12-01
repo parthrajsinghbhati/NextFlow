@@ -2,7 +2,7 @@
 
 The web routes authenticate, validate, authorize, and persist requests. `lib/workflow/graph.ts` defines shared graph contracts. The engine depends on executor and record interfaces, so tests can exercise orchestration without a database or provider. `executors.ts` contains node-specific behavior; `jobs.ts` adapts it to Prisma and execution leases.
 
-The browser keeps the draft graph separate from preview state. `lib/runClient.ts` observes events and reconnects using persisted event IDs. `lib/drafts.ts` serializes overlapping saves so each write uses the acknowledged revision.
+The browser keeps the draft graph separate from preview state. `lib/runClient.ts` polls for progress using persisted event IDs. `lib/drafts.ts` serializes overlapping saves so each write uses the acknowledged revision.
 
 ## Responsibility / class diagram
 
@@ -69,7 +69,7 @@ flowchart LR
     Maintenance["Daily authenticated maintenance route"]
     Providers["Generation providers"]
     Media["Cloudinary"]
-    SSE["Owner-authorized SSE endpoint"]
+    Progress["Owner-authorized progress endpoint"]
     Browser -->|CRUD and submit| API
     API --> Clerk
     API -->|Save snapshot and check revision| DB
@@ -80,8 +80,9 @@ flowchart LR
     Execution --> Providers
     Execution --> Media
     Execution -->|Persist attempts and events| DB
-    DB --> SSE
-    SSE -->|Replayable progress| Browser
+    DB --> Progress
+    Browser -->|Poll for events after last ID| Progress
+    Progress -->|New events| Browser
     API -->|Signed upload parameters| Browser
     Browser -->|Direct signed upload| Media
     API -->|Verify resource ownership and size| Media

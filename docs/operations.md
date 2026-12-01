@@ -16,7 +16,7 @@ Submission saves a run snapshot and schedules `after()` work inside the same Nex
 
 This is not a durable job platform: platform termination can interrupt work. Recovery on reconnect or daily maintenance marks expired active runs failed and fences further writes. It never automatically repeats provider calls whose billing outcome is unknown. The user reviews recorded results and explicitly starts a new run. Workflows exceeding four minutes need a smaller scope; support for longer jobs would be a separate future requirement.
 
-Persisted events replay after SSE rotation or reconnect. Node results and their events are committed together. Monitor timeouts, stale leases, pending run age, provider failures and spending, database connections, and maintenance errors.
+The editor polls for persisted events using the last event ID. The progress endpoint also supports SSE for older clients. Node results and their events are committed together. Monitor timeouts, stale leases, pending run age, provider failures and spending, database connections, and maintenance errors.
 
 ## Media and account lifecycle
 

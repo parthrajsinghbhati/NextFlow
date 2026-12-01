@@ -13,7 +13,6 @@ export function UploadImageNode({ id, data }: NodeProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
-  const [imgDims, setImgDims] = useState<{ w: number; h: number } | null>(null);
 
   const executionState = data.executionState as string;
   const isPending = executionState === 'pending';
@@ -87,7 +86,7 @@ export function UploadImageNode({ id, data }: NodeProps) {
             : <Upload style={{ width: 20, height: 20, color: 'rgba(255,255,255,0.25)' }} />
           }
           <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.3)', textAlign: 'center' }}>
-            {uploading ? 'Uploading to Cloudinary…' : 'Click or drop image'}
+            {uploading ? 'Uploading image…' : 'Click or drop image'}
           </span>
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" style={{ display: 'none' }} onChange={handleFileChange} />
         </div>
@@ -96,14 +95,10 @@ export function UploadImageNode({ id, data }: NodeProps) {
           <img
             src={imageUrl}
             alt="Uploaded"
-            onLoad={(e) => { const el = e.currentTarget; setImgDims({ w: el.naturalWidth, h: el.naturalHeight }); }}
             style={{ width: '100%', height: 'auto', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)', display: 'block', background: 'rgba(255,255,255,0.03)' }}
           />
-          <div style={{ marginTop: '6px', fontSize: '10px', color: '#34d399', textAlign: 'center', fontWeight: 600 }}>
-            ✓ Cloudinary Stored {imgDims ? `(${imgDims.w}×${imgDims.h})` : ''}
-          </div>
           <button
-            aria-label="Remove media" onClick={() => { updateNodeData(id, { image_url: '' }); setImgDims(null); }}
+            aria-label="Remove media" onClick={() => { updateNodeData(id, { image_url: '' }); }}
             style={{ position: 'absolute', top: 6, right: 6, background: 'rgba(239,68,68,0.8)', border: 'none', borderRadius: '6px', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center' }}
           >
             <X style={{ width: 10, height: 10, color: 'white' }} />

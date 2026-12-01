@@ -80,7 +80,7 @@ export function UploadVideoNode({ id, data }: NodeProps) {
         <div style={{ marginBottom: '10px', padding: '10px', background: 'rgba(245,158,11,0.06)', borderRadius: '8px', border: '1px solid rgba(245,158,11,0.15)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
             <Loader2 style={{ width: 13, height: 13, color: '#f59e0b', animation: 'spin 1s linear infinite' }} />
-            <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 600 }}>Uploading to Cloudinary…</span>
+            <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 600 }}>Uploading video…</span>
           </div>
           {fileInfo && (
             <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.3)' }}>
@@ -103,7 +103,6 @@ export function UploadVideoNode({ id, data }: NodeProps) {
         >
           <Upload style={{ width: 20, height: 20, color: 'rgba(255,255,255,0.25)' }} />
           <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.3)', textAlign: 'center' }}>Click or drop video</span>
-          <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.18)' }}>Direct to Cloudinary</span>
           <input ref={fileInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v" style={{ display: 'none' }} onChange={handleFileChange} />
         </div>
       ) : videoUrl && !uploading ? (
@@ -114,9 +113,6 @@ export function UploadVideoNode({ id, data }: NodeProps) {
             onLoadedMetadata={(e) => { const el = e.currentTarget; setVideoDims({ w: el.videoWidth, h: el.videoHeight }); }}
             style={{ width: '100%', height: `${displayH}px`, objectFit: 'contain', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)', display: 'block', background: '#000' }}
           />
-          <div style={{ marginTop: '6px', fontSize: '10px', color: '#34d399', textAlign: 'center', fontWeight: 600 }}>
-            ✓ Cloudinary Stored{videoDims ? ` (${videoDims.w}×${videoDims.h})` : ''}
-          </div>
           <button
             aria-label="Remove media" onClick={() => { updateNodeData(id, { video_url: '' }); setVideoDims(null); setFileInfo(null); }}
             style={{ position: 'absolute', top: 6, right: 6, background: 'rgba(239,68,68,0.8)', border: 'none', borderRadius: '6px', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center', zIndex: 10 }}
